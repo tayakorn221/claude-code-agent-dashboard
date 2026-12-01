@@ -847,6 +847,7 @@ test('a rate-limit reading that moved goes to _limits.json for the web page; one
   const writes = recordStatus(on, 'm1')
   on('process.run', COLLECT(JSON.stringify(RAW)))
   on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('fs.exists', () => ({ value: true })) // มีไฟล์ลิมิตอยู่แล้ว — กรณีไม่มีอยู่ในเทสต์ถัดไป
   await $.session.start({ cwd: 'C:/proj', surface: 'desktop', isInteractive: true })
   await settle()
   const rateLimits = [
@@ -868,6 +869,47 @@ test('a rate-limit reading that moved goes to _limits.json for the web page; one
   await $.session.measure({ context: { window: 200_000 } as never, rateLimits: [], changed: ['rateLimits'] })
   await settle()
   expect(limitsFile().length).toBe(1)
+})
+
+// ติดตั้งบนเครื่องใหม่ (เครื่องที่สอง 1 ธ.ค. 69): แชตที่เปิดค้างได้ค่าลิมิตไปก่อนปลั๊กอินโหลด → ไม่มี event ที่ค่า "ขยับ"
+// หน้าเว็บเลยไม่มี % จนกว่าจะมีหน้าต่างไหนขยับเต็มจุด · ยังไม่มีไฟล์ = เขียนค่าที่เห็นเลย ไม่ต้องรอให้ขยับ
+test('with no _limits.json yet, the first reading is written even if it did not move; after that only moves write', async ($, on) => {
+  const writes = recordStatus(on, 'm2')
+  on('process.run', COLLECT(JSON.stringify(RAW)))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  const asked: string[] = []
+  on('fs.exists', (_, e) => {
+    asked.push(e.path.split('\\').join('/'))
+    return { value: writes.some(w => w.path === 'C:/st/_limits.json') }
+  })
+  await $.session.start({ cwd: 'C:/proj', surface: 'desktop', isInteractive: true })
+  await settle()
+  const rateLimits = [{ kind: 'five_hour' as const, percentUsed: 4, resetsAt: '2026-12-01T11:20:00Z' }]
+  const limitsFile = () => writes.filter(w => w.path === 'C:/st/_limits.json')
+
+  await $.session.measure({ context: { window: 200_000 } as never, rateLimits, changed: ['context'] })
+  await settle()
+  expect(limitsFile().length).toBe(1)
+  expect(limitsFile()[0]).toMatchObject({ at: 1_000, rateLimits })
+  expect(asked).toEqual(['C:/st/_limits.json'])
+
+  // มีไฟล์แล้ว: เทิร์นต่อไปที่ค่าไม่ขยับ ไม่เขียนซ้ำ และไม่ถามดิสก์ซ้ำทุกเทิร์น
+  await $.session.measure({ context: { window: 200_000 } as never, rateLimits, changed: ['context'] })
+  await settle()
+  expect(limitsFile().length).toBe(1)
+  expect(asked.length).toBe(1)
+})
+
+test('off a subscription (no rate-limit windows) nothing is written even with no _limits.json', async ($, on) => {
+  const writes = recordStatus(on, 'm3')
+  on('process.run', COLLECT(JSON.stringify(RAW)))
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('fs.exists', () => ({ value: false }))
+  await $.session.start({ cwd: 'C:/proj', surface: 'desktop', isInteractive: true })
+  await settle()
+  await $.session.measure({ context: { window: 200_000 } as never, rateLimits: [], changed: ['context'] })
+  await settle()
+  expect(writes.filter(w => w.path === 'C:/st/_limits.json').length).toBe(0)
 })
 
 // ---------- ปิดแชต: เวลารวมทั้ง chain สั้น ห้ามรอ python ----------

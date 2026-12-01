@@ -256,11 +256,20 @@ function writeStatus($: EngineInterface, state: LiveState, extra: Record<string,
   return writeChain
 }
 
-async function writeLimits($: EngineInterface, rateLimits: readonly SessionRateLimit[]): Promise<void> {
+// ยันแล้วว่ามี _limits.json → ต่อจากนี้เขียนเฉพาะตอนค่าขยับ (ไม่ถามดิสก์ทุกเทิร์น)
+let limitsOnDisk = false
+
+// moved = event บอกว่าค่าขยับ · ไม่ขยับแต่ยังไม่มีไฟล์ก็เขียน: ติดตั้งใหม่กลางแชตที่ได้ค่าไปก่อนปลั๊กอินโหลด
+// จะไม่มี event "ขยับ" จนหน้าต่างไหนขยับเต็มจุด (เจอตอนติดตั้งเครื่องที่สอง 1 ธ.ค. 69 — หน้าเว็บว่างอยู่ครึ่งชั่วโมง)
+async function writeLimits($: EngineInterface, rateLimits: readonly SessionRateLimit[], moved: boolean): Promise<void> {
   try {
+    if (!moved && limitsOnDisk) return
     await resolvePaths($)
+    const file = `${statusDir}/_limits.json`
+    if (!moved && (limitsOnDisk = await $.fs.exists(file))) return
     const at = await $.clock.now()
-    await $.fs.write(`${statusDir}/_limits.json`, JSON.stringify({ at, rateLimits }))
+    await $.fs.write(file, JSON.stringify({ at, rateLimits }))
+    limitsOnDisk = true
   } catch {
     // ไม่ได้ก็แค่หน้าเว็บโชว์ค่าเก่า — ไม่ใช่เรื่องที่ต้องเตือนในแผง
   }
@@ -474,10 +483,10 @@ export const register: Register = (on, options) => {
   })
 
   // ลิมิตแพ็กเกจ (5 ชม. / สัปดาห์) จากคำตอบล่าสุดของ API → <status_dir>/_limits.json ให้หน้าเว็บ (mod/limits.py)
-  // เป็นค่าของทั้งบัญชี: แชตไหนเขียนทีหลังก็คือค่าที่ใหม่กว่า
+  // เป็นค่าของทั้งบัญชี: แชตไหนเขียนทีหลังก็คือค่าที่ใหม่กว่า · ยิงหลังจบทุกเทิร์นหลัก ค่าจึงมาจากคำตอบล่าสุดเสมอ
   on('session.measure', async ($, e, next) => {
     const r = await next(e)
-    if (cwd && e.changed.includes('rateLimits') && e.rateLimits.length) void writeLimits($, e.rateLimits)
+    if (cwd && e.rateLimits.length) void writeLimits($, e.rateLimits, e.changed.includes('rateLimits'))
     return r
   })
 
