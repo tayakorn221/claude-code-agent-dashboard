@@ -9,8 +9,10 @@ const TITLE = 'Agent · คิวรอนาย'
 // ---------- ตั้งค่า (userConfig ใน plugin.json · แก้ได้ในเมนู config ของ plugin) ----------
 // collectPath ว่าง = collect.py ที่มากับ mod (${$.plugin.root}/collect.py)
 // status_dir = ที่ที่ collect.py อ่านไฟล์สถานะ: จำไว้ใน $.store ข้ามการโหลด · ถาม collect.py --paths ยืนยันทุกครั้งที่โหลด
-type Config = { python: string; collect: string; root: string; everyMs: number }
-const cfg: Config = { python: 'python', collect: '', root: '', everyMs: 30_000 }
+// pane: off = ไม่เปิดแผงเอง (หน้าเว็บเป็นหลัก · /agent-board ยังเปิดได้) · widget = ชิ้นเล็กในแอป · full = แผงเต็มทุกแชต
+type PaneMode = 'off' | 'widget' | 'full'
+type Config = { python: string; collect: string; root: string; everyMs: number; pane: PaneMode }
+const cfg: Config = { python: 'python', collect: '', root: '', everyMs: 30_000, pane: 'off' }
 const STATUS_DIR_KEY = 'statusDir'
 let statusDir = ''
 
@@ -22,6 +24,7 @@ export function readConfig(options: PluginOptions): Config {
     collect: str('collectPath'),
     root: str('root'),
     everyMs: Math.max(10, sec) * 1000,
+    pane: options.pane === 'widget' || options.pane === 'full' ? options.pane : 'off',
   }
 }
 
@@ -346,6 +349,14 @@ async function openWeb($: EngineInterface): Promise<string> {
 let timer: Timer | undefined
 let startCwd = ''
 
+async function inDesktopApp($: EngineInterface): Promise<boolean> {
+  try {
+    return (await $.env.get('CLAUDE_CODE_ENTRYPOINT')) === 'claude-desktop'
+  } catch {
+    return false
+  }
+}
+
 async function activate($: EngineInterface): Promise<void> {
   if (cwd) return
   cwd = startCwd || (await $.session.cwd())
@@ -368,10 +379,11 @@ export const register: Register = (on, options) => {
       name: 'agent-web',
       description: 'เปิดหน้าเว็บแดชบอร์ด + AI สรุป (เปิด server ให้ถ้ายังไม่รัน)',
     })
-    // เปิดแผงเสมอ: ใน -p ไม่มีใครวาด · ในแอป การขอวาดนี้เองที่ทำให้ session.attach ยิง
-    void $.ui.open({ id: PANE, title: TITLE })
-    // REPL หรือมีหน้าจอเกาะอยู่แล้ว (เช่น hot reload กลางแชตในแอป) → เริ่มเลย
-    if (e.isInteractive || (await $.session.surfaces()).length > 0) await activate($)
+    if (cfg.pane !== 'off') void $.ui.open({ id: PANE, title: TITLE, ...(cfg.pane === 'widget' ? { placement: 'widget' as const } : {}) })
+    // เริ่มเขียนสถานะ/สแกนเฉพาะแชตที่มีคนอยู่: REPL · มีหน้าจอเกาะแล้ว (hot reload กลางแชต) · แอปเดสก์ท็อป
+    // แอปรันผ่าน SDK (isInteractive false · surface null เหมือน -p) และจะเกาะ (session.attach) ก็ต่อเมื่อขอวาดอะไรสักอย่าง
+    // → ไม่เปิดแผงแล้วต้องดูจาก env ที่แอปตั้งให้ CLI แทน · -p / Agent SDK ไม่ใช่ค่านี้ จึงยังไม่เริ่ม
+    if (e.isInteractive || (await $.session.surfaces()).length > 0 || (await inDesktopApp($))) await activate($)
     return next(e)
   })
 
@@ -544,6 +556,40 @@ export const register: Register = (on, options) => {
       ]
     }
     const loading = snap.generated === '' && snap.error === ''
+
+    // ชิ้นเล็ก (widget ในแอป): อ่านแวบเดียว · แค่ตัวเลข + แชตที่ต้องตอบ/อนุญาต · ไม่โชว์กลุ่มจบเทิร์น
+    // คลิกอาจไม่ถึงชิ้นเล็ก (types: Pane placement) — แถวยังเป็นปุ่ม ถ้าถึงก็เปิดแชตได้
+    if (e.props.placement === 'widget') {
+      const room = Math.max(0, e.props.scroll.bodyRows - 1 - (snap.error ? 1 : 0) - (me.error ? 1 : 0))
+      const shown = urgent.slice(0, Math.min(3, room))
+      return (
+        <Box flexDirection="column">
+          <Text bold wrap="truncate" color={urgent.length ? 'error' : 'success'}>
+            {loading ? 'กำลังอ่านข้อมูล…' : urgent.length ? `ต้องตอบ ${urgent.length}` : 'ไม่มีแชตต้องตอบ'}
+            <Text dimColor> · ทำงาน {othersWorking(snap)}</Text>
+          </Text>
+          {snap.error !== '' && (
+            <Text color="error" wrap="truncate">
+              {snap.error}
+            </Text>
+          )}
+          {me.error !== '' && (
+            <Text color="error" wrap="truncate">
+              เขียนสถานะแชตนี้ไม่ได้
+            </Text>
+          )}
+          {shown.map(r => (
+            <Button key={`q-${r.id}`} plain onPress={press => goTo($, r, press.surface)}>
+              <Text wrap="truncate">
+                <Text color="error">■</Text> {r.title}
+                <Text dimColor> · {r.project}</Text>
+              </Text>
+            </Button>
+          ))}
+          {urgent.length > shown.length && <Text dimColor>+ อีก {urgent.length - shown.length}</Text>}
+        </Box>
+      )
+    }
 
     return (
       <Box flexDirection="column">

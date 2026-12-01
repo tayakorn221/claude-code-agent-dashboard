@@ -539,6 +539,87 @@ test('desktop app chat (SDK, isInteractive false) starts once the app attaches',
   expect(JSON.parse(writes.at(-1)?.text ?? '{}').state).toBe('working')
 })
 
+test('by default no pane opens, and a desktop app chat starts writing its state at once (CLAUDE_CODE_ENTRYPOINT)', async ($, on) => {
+  const writes: { path: string; state: string }[] = []
+  const opens: unknown[] = []
+  on('command.register', () => ({ value: { command: 'agent-board' } }))
+  on('ui.open', (_, e) => {
+    opens.push(e)
+    return { value: { isPlaced: true } }
+  })
+  on('session.surfaces', () => ({ value: [] }))
+  on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_ENTRYPOINT' ? 'claude-desktop' : undefined }))
+  on('session.id', () => ({ value: 'desk-2' }))
+  on('process.run', COLLECT(JSON.stringify(RAW)))
+  on('fs.write', (_, e) => {
+    writes.push({ path: e.path.split('\\').join('/'), ...JSON.parse(e.text) })
+    return { value: undefined }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('clock.every', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: 1_000 }))
+  on('ui.status', () => ({ value: undefined }))
+
+  await $.session.start({ cwd: 'C:/proj', surface: null, isInteractive: false })
+  await settle()
+  expect(opens.length).toBe(0)
+  expect(writes.at(-1)).toMatchObject({ path: 'C:/st/desk-2.json', state: 'waiting' })
+})
+
+test('-p / Agent SDK (another entrypoint, nothing attached) still writes nothing', async ($, on) => {
+  let writes = 0
+  on('command.register', () => ({ value: { command: 'agent-board' } }))
+  on('ui.open', () => ({ value: { isPlaced: false, reason: 'no surface' } }))
+  on('session.surfaces', () => ({ value: [] }))
+  on('env.get', () => ({ value: 'sdk-cli' }))
+  on('session.id', () => ({ value: 'p-1' }))
+  on('process.run', COLLECT(JSON.stringify(RAW)))
+  on('fs.write', () => {
+    writes++
+    return { value: undefined }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('clock.every', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: 1_000 }))
+  on('ui.status', () => ({ value: undefined }))
+
+  await $.session.start({ cwd: 'C:/proj', surface: null, isInteractive: false })
+  await settle()
+  expect(writes).toBe(0)
+})
+
+test('pane "widget" opens small and shows only the chats that need an answer', { options: { pane: 'widget' } }, async ($, on) => {
+  const opens: { placement?: string }[] = []
+  on('command.register', () => ({ value: { command: 'agent-board' } }))
+  on('ui.open', (_, e) => {
+    opens.push(e)
+    return { value: { isPlaced: true } }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('clock.every', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: 1_000 }))
+  on('ui.status', () => ({ value: undefined }))
+  on('session.id', () => ({ value: 'me' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('process.run', COLLECT(JSON.stringify(RAW)))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await settle()
+  expect(opens.length).toBe(1)
+  expect(opens[0]?.placement).toBe('widget')
+
+  const ui = await $.ui.mount({
+    ...PANE,
+    props: { ...PANE.props, placement: 'widget', scroll: { offset: 0, bodyRows: 4 } },
+    surface: 'desktop',
+  })
+  expect(await ui.find({ type: 'Text', text: /^ต้องตอบ 1/ })).toBeTruthy()
+  expect(await rowsShown(ui)).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /จบเทิร์น/ })).toBeFalsy()
+  expect(await ui.find({ type: 'Text', text: /ตารางอยู่ใน report\.xlsx/ })).toBeFalsy()
+  await ui.unmount()
+})
+
 test('a hot reload mid-chat in the app starts at once (surface already attached)', async ($, on) => {
   const writes: string[] = []
   on('command.register', () => ({ value: { command: 'agent-board' } }))

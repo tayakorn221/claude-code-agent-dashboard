@@ -15,8 +15,9 @@ When you run many Claude Code chats at once, the hard part is not the work. It i
 
 ## What you get
 
-**A side pane in every chat** (a Claude Code plugin)
-- Shows only the chats that wait for you. Chats that need a permission or asked a question come first, then chats that finished their turn. The chat you are in is left out.
+**A Claude Code plugin** that records each chat's real state (working, waiting for a permission, asking, finished) for the dashboard, plus an optional queue pane
+- The pane is off by default: type `/agent-board` to open it, or set the plugin's `pane` option to `widget` (a small corner widget in the desktop app that lists only chats needing an answer) or `full` (opens in every chat).
+- The pane shows only the chats that wait for you. Chats that need a permission or asked a question come first, then chats that finished their turn. The chat you are in is left out.
 - Click a row and the Claude desktop app switches to that chat. For chats in a terminal, the row copies the `claude --resume` command instead.
 - The status line shows `agent: รอนาย N · ทำงาน M` (waiting for you N · working M).
 
@@ -101,7 +102,7 @@ Environment variables (all optional):
 | `AGENT_DASH_BROWSER` | Edge, then Chrome | browser used for the app window |
 | `CLAUDE_BIN` | found on `PATH` or in the app folder | `claude` CLI for the AI summary |
 
-Plugin options (`/plugin` → agent-dashboard → configure): `python`, `root`, `refreshSeconds`, `collectPath`.
+Plugin options (`/plugin` → agent-dashboard → configure): `pane` (`off` · `widget` · `full`), `python`, `root`, `refreshSeconds`, `collectPath`.
 
 ## Try it without your data
 

@@ -1,7 +1,8 @@
 {
   "name": "agent-dashboard",
-  "version": "0.8.3",
-  "description": "A pane in every chat that lists the chats waiting for you across all projects (click to open one), plus a button for the local web dashboard. Refreshes every 30 s. UI text is Thai.",
+  "version": "0.8.4",
+  "description": "Records each chat's real state for a local web dashboard (/agent-web) of every project. The queue pane of chats waiting for you (/agent-board) opens on its own only if you set the pane option. UI text is Thai.",
+  "license": "MIT",
   "types": "./types/index.d.ts",
   "userConfig": {
     "collectPath": {
@@ -21,6 +22,17 @@
       "title": "Projects folder",
       "description": "Folder that holds your projects. Empty = collect.py's default (AGENT_DASH_ROOT or ~/Documents).",
       "default": ""
+    },
+    "pane": {
+      "type": "string",
+      "title": "Side pane",
+      "description": "off = never opens on its own (use the web dashboard; type /agent-board to see the queue) · widget = a small piece in the desktop app listing only chats that need an answer · full = the full pane in every chat.",
+      "options": [
+        "off",
+        "widget",
+        "full"
+      ],
+      "default": "off"
     },
     "refreshSeconds": {
       "type": "number",

@@ -7,7 +7,7 @@
     {
       "name": "agent-dashboard",
       "source": "./mod",
-      "description": "See which Claude Code chats are waiting for you across every project: a queue pane in each chat plus a local web dashboard."
+      "description": "See which Claude Code chats are waiting for you across every project: a local web dashboard fed by each chat's real state, plus an optional queue pane."
     }
   ]
 }
