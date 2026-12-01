@@ -1,0 +1,973 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Dashboard</title>
+<link rel="icon" href="data:,">
+<script>/* ตั้งธีมก่อนวาด กันจอกะพริบ */ try { const t = JSON.parse(localStorage.getItem('ad.theme')); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1c1a; --muted: #6b6860; --faint: #a3a097; --line: #e3e0d8;
+  --accent: #a84a17; --accent-soft: #fbeee5;
+  --ok: #25703c; --ok-soft: #e4f3e8; --warn: #8a5a12; --warn-soft: #fbf1dc;
+  --bad: #b03434; --bad-soft: #fbe6e4; --hub: #3d5a99; --hub-soft: #e8edf8;
+  --bar: #8a867c; --shadow: 0 12px 40px rgba(0,0,0,.18);
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --bg: #161614; --panel: #1f1e1b; --ink: #ecebe6; --muted: #9b988f; --faint: #6e6b63; --line: #33312c;
+  --accent: #ef8a4c; --accent-soft: #3a2619;
+  --ok: #5cc27c; --ok-soft: #1d3324; --warn: #e0a84a; --warn-soft: #3a2f18;
+  --bad: #f07a6e; --bad-soft: #3d1d1a; --hub: #8fa8e6; --hub-soft: #1f2840;
+  --bar: #8c897f; --shadow: 0 12px 40px rgba(0,0,0,.55);
+}}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161614; --panel: #1f1e1b; --ink: #ecebe6; --muted: #9b988f; --faint: #6e6b63; --line: #33312c;
+  --accent: #ef8a4c; --accent-soft: #3a2619;
+  --ok: #5cc27c; --ok-soft: #1d3324; --warn: #e0a84a; --warn-soft: #3a2f18;
+  --bad: #f07a6e; --bad-soft: #3d1d1a; --hub: #8fa8e6; --hub-soft: #1f2840;
+  --bar: #8c897f; --shadow: 0 12px 40px rgba(0,0,0,.55);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.6 "IBM Plex Sans Thai", system-ui, sans-serif; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 18px 16px 56px; }
+button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  padding: 4px 12px; border-radius: 7px; cursor: pointer; line-height: 1.5; white-space: nowrap; }
+button:hover { border-color: var(--accent); color: var(--accent); }
+button:disabled, button[aria-disabled="true"] { opacity: .55; cursor: progress; }
+button.link { border: 0; background: none; padding: 0; color: var(--accent); font-size: 12.5px; }
+a.btn { font-size: 13px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent); padding: 4px 12px;
+  border-radius: 7px; line-height: 1.5; white-space: nowrap; text-decoration: none; display: inline-block; font-weight: 500; }
+a.btn:hover { background: var(--accent); color: var(--panel); }
+.tool { display: inline-flex; align-items: center; gap: 5px; border-radius: 99px; padding: 3px 11px; font-size: 12.5px; color: var(--muted); }
+.tool[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.tool.blocked { color: var(--bad); border-color: var(--bad); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); }
+
+/* ---------- หัว + ตัวกรอง ---------- */
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 14px; }
+h1 { font-size: 21px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+.filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.filters button { display: inline-flex; align-items: baseline; gap: 6px; border-radius: 99px; padding: 3px 12px; }
+.filters button b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.filters button[aria-pressed="true"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.filters .need b { color: var(--bad); } .filters .work b { color: var(--ok); }
+.filters button[aria-pressed="true"] b { color: inherit; }
+.spacer { flex: 1; }
+.stamp { color: var(--muted); font: 12px var(--mono); }
+.stamp.bad { color: var(--bad); font-family: inherit; font-weight: 500; }
+.legend { padding: 12px 16px; margin-bottom: 14px; font-size: 13px; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px 22px; }
+.legend h4 { margin: 0 0 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.legend div > span { display: inline-flex; align-items: center; gap: 6px; margin-right: 12px; }
+.legend .dot, .legend .hp { flex: none; }
+
+/* ---------- คิวรอนาย ---------- */
+.queue { margin-bottom: 14px; overflow: hidden; }
+.queue.urgent { border-color: var(--bad); }
+.queue h2 { font-size: 14px; margin: 0; padding: 10px 16px 4px; font-weight: 600; display: flex; gap: 10px; align-items: baseline; }
+.queue h2 .u { color: var(--bad); } .queue h2 .p { color: var(--warn); font-weight: 500; font-size: 13px; }
+.qrow.plain { padding: 6px 16px; }
+.qrow.plain .ask { -webkit-line-clamp: 1; color: var(--muted); font-size: 12.5px; }
+.qrow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 16px; border-top: 1px solid var(--line); align-items: start; }
+.qrow:first-of-type { border-top: 0; }
+.qrow .who { font-weight: 500; font-size: 15px; color: var(--ink); text-align: left; white-space: normal; padding: 0; border: 0; background: none; }
+.qrow .who:hover { color: var(--accent); }
+.qrow.acked .who, .qrow.acked .ask, .qrow.acked .why { color: var(--muted); }
+.qrow .who small { color: var(--muted); font-weight: 400; }
+.qrow .ask { grid-column: 2 / 3; font-size: 13.5px; color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.qrow .why { grid-column: 2 / 3; font-size: 12.5px; color: var(--muted); }
+.qrow .why.bad { color: var(--bad); font-weight: 500; }
+.qrow .acts { grid-row: 1 / 3; grid-column: 3; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.qfoot { padding: 6px 16px 10px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
+
+/* ---------- ลิมิตแพ็กเกจ ---------- */
+/* flex ไม่ใช่ grid auto-fit: ท้ายการ์ดที่กินเต็มแถวทำให้คอลัมน์ว่างไม่ยุบ → สองหน้าต่างกินแค่ 2/3 ของจอกว้าง */
+.limits { padding: 10px 16px 8px; margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 10px 32px; }
+.lim { flex: 1 1 330px; min-width: 0; }
+/* ทีละท่อน: ขึ้นบรรทัดใหม่ทั้งท่อน ไม่ผ่ากลางวลีไทย (อ่าน|แคช · นาที|ก่อน) · ท่อนที่ยาวเกินบรรทัดยังตัดในตัวได้ */
+.sg { display: inline-block; }
+.lim h2 { font-size: 13.5px; margin: 0; font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
+.lim h2 .pct { margin-left: auto; font: 600 18px var(--mono); font-variant-numeric: tabular-nums; }
+.lim h2 .pct.warn { color: var(--warn); } .lim h2 .pct.bad { color: var(--bad); } .lim h2 .pct.none { color: var(--muted); font-size: 13px; font-weight: 400; }
+.lbar { position: relative; height: 8px; border-radius: 4px; background: var(--line); margin: 4px 0 5px; }
+.lbar i { display: block; height: 100%; max-width: 100%; border-radius: 4px; background: var(--ok); }
+.lbar.warn i { background: var(--warn); } .lbar.bad i { background: var(--bad); }
+.lbar .now { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); opacity: .6; }
+.lim .ln { font-size: 12.5px; color: var(--muted); }
+.lim .ln b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+.lim .ln .bad { color: var(--bad); font-weight: 500; }
+.limfoot { flex-basis: 100%; font-size: 11.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 5px; }
+
+/* ---------- AI สรุป ---------- */
+.ai { padding: 12px 16px; margin-bottom: 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; }
+.ai .tag { font: 11px var(--mono); color: var(--accent); background: var(--accent-soft); padding: 1px 8px; border-radius: 99px; margin-right: 8px; }
+.ai .tag.stale { color: var(--warn); background: var(--warn-soft); }
+.ai .ov { font-size: 15px; }
+.ai ol { margin: 4px 0 0; padding-left: 20px; font-size: 13.5px; }
+.ai ol li { margin: 1px 0; }
+.ai .meta { font-size: 12px; color: var(--muted); }
+.ai .side { grid-row: 1 / 4; grid-column: 2; display: flex; flex-direction: column; align-items: end; gap: 6px; }
+.err { color: var(--bad); font-size: 13px; white-space: pre-wrap; }
+.md h3 { font-size: 14px; margin: 10px 0 2px; } .md ul { margin: 2px 0 6px; padding-left: 18px; } .md p { margin: 4px 0; }
+
+/* ---------- การ์ดโปรเจกต์ ---------- */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 14px; align-items: start; }
+.proj { padding: 12px 16px 6px; }
+.ph { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ph h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.badge { font: 11px var(--mono); padding: 1px 8px; border-radius: 99px; white-space: nowrap; }
+.badge.need { background: var(--bad-soft); color: var(--bad); }
+.badge.idlew { background: var(--warn-soft); color: var(--warn); }
+.badge.work { background: var(--ok-soft); color: var(--ok); }
+.badge.acked { background: none; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.ph .meta { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+.aip { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg); font-size: 13.5px; }
+.aip .l1 { display: flex; gap: 8px; align-items: baseline; }
+.aip .l1 b { font-weight: 500; }
+.aip .ln { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.aip .ln.fail { color: var(--warn); } .aip .ln.wait { color: var(--bad); }
+.aip .when { font: 11px var(--mono); color: var(--muted); margin-top: 2px; }
+.hd { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; transform: translateY(-1px); }
+.hd.good { background: var(--ok); } .hd.watch { background: var(--warn); } .hd.stuck { background: var(--bad); }
+.ctxline { margin-top: 6px; font-size: 12.5px; color: var(--muted); display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.ctxline .k { font: 600 10.5px var(--mono); padding: 0 6px; border-radius: 4px; }
+.ctxline .k.hub { color: var(--hub); background: var(--hub-soft); }
+.ctxline .k.wl { color: var(--accent); background: var(--accent-soft); }
+.ctxline .txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.sessions { margin-top: 8px; }
+.sess { display: grid; grid-template-columns: 12px minmax(0, 1fr) 62px 92px 48px; gap: 0 10px; align-items: center;
+  padding: 7px 6px; margin: 0 -6px; border-top: 1px solid var(--line); cursor: pointer; border-radius: 6px; }
+.sess:hover { background: var(--bg); }
+.sess:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sess.dim .name, .sess.dim .act, .sess.dim .age { color: var(--muted); }
+.sess .main { min-width: 0; }
+/* ชื่อกว้างอย่างน้อย 8em แล้วยืดเต็มที่ว่าง · ป้ายเยอะจนไม่พอ → ป้ายตกบรรทัดใหม่ (ชื่อไม่หดหาย) */
+.sess .t { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; min-width: 0; }
+.sess .t .name { flex: 1 1 8em; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sess .act { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sess .act.bad { color: var(--bad); font-weight: 500; } .sess .act.warn { color: var(--warn); }
+.wt { font: 11px var(--mono); color: var(--hub); white-space: nowrap; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.hp { font-size: 11px; padding: 0 7px; border-radius: 99px; white-space: nowrap; flex: none; }
+.hp.ok { color: var(--ok); background: var(--ok-soft); } .hp.warn { color: var(--warn); background: var(--warn-soft); }
+.hp.bad { color: var(--bad); background: var(--bad-soft); }
+.hp.sub { color: var(--hub); background: var(--hub-soft); }
+.hp.plain { color: var(--muted); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.age { color: var(--muted); font: 12px var(--mono); white-space: nowrap; text-align: right; }
+.quiet { font-size: 12.5px; color: var(--muted); padding: 7px 0 8px; border-top: 1px solid var(--line); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); display: inline-block; }
+.dot.working { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); animation: pulse 1.6s infinite; }
+.dot.blocked { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+.dot.waiting { background: var(--warn); }
+.dot.recent { background: var(--hub); }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px transparent; } }
+@media (prefers-reduced-motion: reduce) { .dot.working { animation: none; } }
+/* กราฟกิจกรรม + เกจ context */
+.spark { display: block; }
+.spark .b { fill: var(--muted); } .spark .b.zero { fill: var(--line); } .spark .e { fill: var(--bad); }
+.spark-none { color: var(--muted); font-size: 12px; text-align: center; }
+.gw { display: flex; align-items: center; gap: 6px; }
+.gauge { width: 46px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; flex: none; }
+.gauge i { display: block; height: 100%; background: var(--ok); }
+.gauge.warn i { background: var(--warn); } .gauge.bad i { background: var(--bad); }
+.gk { font: 11px var(--mono); color: var(--muted); }
+.sleepers { margin-top: 16px; padding: 10px 16px; font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.sleepers button { font-size: 12.5px; padding: 1px 10px; white-space: normal; overflow-wrap: anywhere; text-align: left; max-width: 100%; }
+.empty { color: var(--muted); padding: 24px; text-align: center; }
+
+/* ---------- ลิ้นชักรายละเอียด ---------- */
+.scrim { position: fixed; inset: 0; background: rgba(0,0,0,.25); z-index: 10; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); background: var(--panel); z-index: 11;
+  border-left: 1px solid var(--line); box-shadow: var(--shadow); overflow: auto; padding: 16px 20px 32px; }
+.drawer h2 { font-size: 17px; margin: 0 32px 4px 0; line-height: 1.4; }
+.drawer .x { position: absolute; top: 12px; right: 14px; }
+.drawer .sec { margin-top: 14px; }
+.drawer .sec h4 { margin: 0 0 3px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.drawer .box { background: var(--bg); border-radius: 8px; padding: 8px 10px; font-size: 13.5px; white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; }
+.drawer .facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 13px; }
+.drawer .facts dt { color: var(--muted); } .drawer .facts dd { margin: 0; font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.drawer .facts dd.raw { word-break: break-all; }
+.drawer .bigspark .spark { width: 100%; height: 56px; }
+.drawer .axis { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--muted); }
+
+@media (max-width: 640px) {
+  .sess { grid-template-columns: 12px minmax(0, 1fr) 48px; }
+  .sess .sp, .sess .gw { display: none; }
+  .qrow { grid-template-columns: 14px minmax(0, 1fr); }
+  .qrow, .qrow.plain { padding: 7px 12px; gap: 2px 8px; }
+  .qrow .acts { grid-row: auto; grid-column: 2; gap: 5px; }
+  .qrow .acts button, .qrow .acts a.btn { font-size: 12px; padding: 1px 9px; }
+  .ai { grid-template-columns: 1fr; } .ai .side { grid-row: auto; grid-column: 1; align-items: start; flex-direction: row; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Agent ทุกโปรเจกต์</h1>
+    <div class="filters" id="filters" role="group" aria-label="กรองแชต"></div>
+    <div class="spacer"></div>
+    <button class="tool" id="bellbtn" type="button" aria-pressed="false"></button>
+    <button class="tool" id="themebtn" type="button"></button>
+    <button class="link" id="legendbtn" type="button" aria-expanded="false">อ่านยังไง?</button>
+    <span class="stamp" id="stamp">กำลังโหลด…</span>
+  </header>
+  <section class="card legend" id="legend" hidden>
+    <div><h4>จุดหน้าแชต = สถานะ</h4>
+      <span><i class="dot blocked"></i>รอนายกดอนุญาต/ตอบ</span><span><i class="dot working"></i>กำลังทำ</span>
+      <span><i class="dot waiting"></i>จบเทิร์น รอคำสั่ง</span><span><i class="dot recent"></i>เพิ่งเงียบ</span><span><i class="dot"></i>เงียบนาน</span></div>
+    <div><h4>ป้ายสุขภาพ</h4>
+      <span><i class="hp ok">ปกติ</i></span><span><i class="hp warn">ระวัง</i> error เยอะ / context ใกล้เต็ม / นิ่ง</span>
+      <span><i class="hp bad">วน</i> เรียกคำสั่งเดิมซ้ำ ≥ 5 ครั้ง</span></div>
+    <div><h4>ป้ายเสริม</h4>
+      <span><i class="hp sub">subagent 2</i> agent ย่อยที่ยังทำงาน (แดงเมื่อเกิน 4)</span>
+      <span><i class="hp warn">กินหนัก</i> 3 แชตที่กินโทเค็นมากสุดใน 1 ชม. (≥ 2M)</span>
+      <span><i class="hp sub">เบื้องหลัง 1</i> จบเทิร์นแล้วแต่ยังมี agent/คำสั่งเบื้องหลังวิ่ง — เสร็จแล้วแชตทำต่อเอง จึงนับเป็นกำลังทำ ไม่ใช่รอนาย</span>
+      <span><i class="hp plain">server 1</i> server ที่สั่งเปิดค้างไว้ ไม่มีวันจบเอง — แชตยังรอนายตามปกติ</span></div>
+    <div><h4>กราฟเล็ก = จังหวะงาน 1 ชม. ล่าสุด</h4>
+      <span>แท่งละ 5 นาที · สูง = ทำหลายก้าว · <b style="color:var(--bad)">ฝาแดง</b> = สัดส่วน error · ขวาสุด = ตอนนี้</span></div>
+    <div><h4>แถบ context</h4>
+      <span>ยาวเต็ม = ถึงจุด compact (<span id="cat">400k</span>) · เหลือง ≥ 60% · แดง ≥ 85%</span></div>
+  </section>
+  <section class="card limits" id="limits" aria-label="ลิมิตแพ็กเกจ" hidden></section>
+  <section class="card queue" id="queue" hidden></section>
+  <section class="card ai" id="ai"></section>
+  <div class="grid" id="grid"></div>
+  <div class="card sleepers" id="sleepers" hidden></div>
+</div>
+<!-- อยู่นอก .wrap: ตอนลิ้นชักเปิด .wrap เป็น inert → ประกาศในนั้นจะไม่ถึงโปรแกรมอ่านจอ -->
+<span class="sr" id="ailive" aria-live="polite"></span>
+<div id="drawerwrap"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ago = sec => sec == null ? '-' : sec < 90 ? `${Math.round(sec)} วิ` : sec < 5400 ? `${Math.round(sec/60)} นาที`
+  : sec < 172800 ? `${Math.round(sec/3600)} ชม.` : `${Math.round(sec/86400)} วัน`;
+const k = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : Math.round(n / 1e3) + 'k';
+// ตัวเลขจาก server ที่ลง HTML/SVG ตรง ๆ → บังคับเป็นตัวเลขก่อน (ไม่เชื่อว่าเป็นตัวเลขเสมอ)
+const num = v => Number(v) || 0;
+const int = v => Math.max(0, Math.round(num(v)));
+const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+const store = {
+  // read: { ok: false } เมื่ออ่านไม่ได้ (localStorage ถูกบล็อก/ค่าพัง) — แยกจาก "ยังไม่เคยเก็บ" ({ ok: true, v: undefined })
+  read(key) { try { const raw = localStorage.getItem(key); return { ok: true, v: raw == null ? undefined : JSON.parse(raw) }; } catch { return { ok: false }; } },
+  get(key, d) { const r = store.read(key); return r.ok ? r.v ?? d : d; },
+  set(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch {} },
+};
+
+const QUIET_SEC = 2 * 3600;          // เงียบเกินนี้ = ซ่อนไว้
+let DATA = null, SUMM = null, OPEN = null;
+let filter = store.get('ad.filter', 'all');
+let theme = store.get('ad.theme', 'auto');
+// รับทราบ/เด้งแล้ว เก็บใน localStorage · อ่านใหม่ก่อนใช้ทุกครั้ง — เปิดหลายหน้าต่างจะไม่ลบของกันและกัน
+// อ่านไม่ได้ (ถูกบล็อก) → ใช้ค่าในหน่วยความจำต่อ ห้ามรีเซ็ตเป็นว่าง ไม่งั้น "รับทราบ" ไม่ติด และกระดิ่งเด้งเรื่องเดิมทุกรอบ
+let acks = {}, notified = new Set();
+function syncStore() {
+  const a = store.read('ad.acks'), n = store.read('ad.notified');
+  if (a.ok) acks = a.v && typeof a.v === 'object' && !Array.isArray(a.v) ? a.v : {};
+  if (n.ok) notified = new Set(Array.isArray(n.v) ? n.v : []);
+}
+syncStore();
+const showQuiet = new Set(), wake = new Set();
+let showAcked = false, postErr = '', dataErr = '';
+// server บังคับ cookie (ได้จากการเปิด /?t=<token>) — หมดอายุ/ไม่มี → /api/* ตอบ 401
+const AUTH_MSG = 'หมดสิทธิ์เข้าหน้านี้ — เปิดใหม่ด้วย /agent-web';
+let authLost = false, timers = [];
+
+// ---------- แปลงข้อมูลดิบเป็นภาษาคน ----------
+const TOOL_TH = [
+  [/^(Bash|PowerShell)$/, 'รันคำสั่ง'], [/^Read$/, 'อ่านไฟล์'], [/^(Edit|MultiEdit|NotebookEdit)$/, 'แก้ไฟล์'],
+  [/^Write$/, 'เขียนไฟล์'], [/^Grep$/, 'ค้นในโค้ด'], [/^Glob$/, 'หาไฟล์'], [/^(Agent|Task)$/, 'ส่ง agent ย่อย'],
+  [/^WebSearch$/, 'ค้นเว็บ'], [/^WebFetch$/, 'อ่านหน้าเว็บ'], [/^Skill$/, 'ใช้สกิล'], [/^ToolSearch$/, 'โหลดเครื่องมือ'],
+  [/^AskUserQuestion$/, 'ถามนาย'], [/^ExitPlanMode$/, 'เสนอแผน'], [/^TodoWrite$/, 'จดงาน'], [/^(Monitor|ScheduleWakeup)$/, 'รอผล'],
+  [/^mcp__ccd_turn__/, 'อัปเดตแผนงาน'], [/^mcp__ccd_/, 'คุยกับแอป'], [/^Artifact/, 'ทำหน้าเว็บ artifact'],
+  [/^mcp__(Claude_Browser|claude-in-chrome|browseros)/, 'ใช้เบราว์เซอร์'], [/^mcp__/, 'ใช้เครื่องมือเสริม'],
+];
+function thaiTool(lt) {
+  if (!lt) return '';
+  const i = lt.indexOf(':');
+  const name = i < 0 ? lt : lt.slice(0, i);
+  let hint = i < 0 ? '' : lt.slice(i + 1).trim();
+  const hit = TOOL_TH.find(([re]) => re.test(name));
+  if (/^([A-Za-z]:)?[\\/]/.test(hint)) hint = hint.split(/[\\/]/).pop();
+  return (hit ? hit[1] : name) + (hint ? ` · ${hint}` : '');
+}
+// ท้ายข้อความ (คำถามมักอยู่ท้าย)
+function tail(s, n = 140) {
+  const lines = String(s ?? '').split('\n').map(x => x.replace(/^[-*#>\s]+/, '').replace(/\*\*|`/g, '').trim()).filter(Boolean);
+  const t = lines.pop() || '';
+  return t.length > n ? '…' + t.slice(-n) : t;
+}
+const title = s => s.title || tail(s.first_user, 60) || s.id.slice(0, 8);
+const sAge = s => s.state_age_sec ?? s.age_sec;
+const moved = s => s.state === 'working' ? s.age_sec : sAge(s);   // working: ขยับล่าสุด · อื่น ๆ: อยู่สถานะนี้มานาน
+const isQuiet = s => s.state === 'idle' && s.age_sec > QUIET_SEC;
+const needsMe = s => s.state === 'blocked' || s.state === 'waiting';
+const isUrgent = s => s.state === 'blocked' || (s.state === 'waiting' && !!s.question);   // รอตอบ/อนุญาต · ที่เหลือของ needsMe = จบเทิร์นเฉย ๆ
+
+function health(s) {
+  if (s.state === 'idle') return null;
+  if (s.health === 'loop') return ['bad', 'วน', 'เรียกคำสั่งเดิมซ้ำ'];
+  if (s.health === 'warn') return ['warn', 'ระวัง', (s.flags || []).join(' · ')];
+  const a = s.activity || [];
+  if (s.state === 'working' && a.length > 1 && !a.at(-1) && !a.at(-2) && sAge(s) > 600)
+    return ['warn', 'นิ่ง', 'สถานะทำงาน แต่ไม่มีก้าวใหม่ 10 นาที'];
+  return ['ok', 'ปกติ', ''];
+}
+function action(s) {
+  if (s.state === 'blocked') return ['bad', s.reason || 'รอนาย'];
+  if (s.state === 'waiting') return [s.question ? 'warn' : '', `${s.reason || 'จบเทิร์นแล้ว'} — ${tail(s.last_assistant, 120)}`];
+  if (s.state === 'working') return ['', thaiTool(s.last_tool) || 'กำลังคิด…'];
+  return ['', tail(s.last_assistant, 120) || thaiTool(s.last_tool)];
+}
+
+// ---------- ชิ้นภาพ ----------
+function spark(s, big = false) {
+  const a =(Array.isArray(s.activity) ? s.activity : []).map(num), e = (Array.isArray(s.activity_err) ? s.activity_err : []).map(num);
+  if (!big && !a.some(Boolean)) return `<div class="spark-none" title="ไม่มีก้าวใน 1 ชม. ล่าสุด">—</div>`;
+  const w = big ? 30 : 4, gap = big ? 6 : 1.2, H = big ? 56 : 18, W = a.length * (w + gap) - gap;
+  const top = Math.max(6, ...a);   // สเกลต่อแชต: ดูรูปทรงว่าเดิน/นิ่ง ไม่ได้เทียบข้ามแชต
+  const bars = a.map((v, i) => {
+    const h = v ? Math.max(2, Math.round(Math.min(1, v / top) * H)) : 1.5;
+    const x = (i * (w + gap)).toFixed(1);
+    let r = `<rect x="${x}" y="${H - h}" width="${w}" height="${h}" rx="1" class="b${v ? '' : ' zero'}"/>`;
+    if (v && e[i]) {   // ฝาแดง = สัดส่วน error ต่อก้าวในช่องนั้น
+      const eh = Math.max(big ? 3 : 2, Math.round(h * Math.min(1, e[i] / v)));
+      r += `<rect x="${x}" y="${H - h}" width="${w}" height="${eh}" rx="1" class="e"/>`;
+    }
+    return r;
+  }).join('');
+  const label = `ก้าวต่อ 5 นาที ย้อน 1 ชม. (เก่า→ใหม่): ${a.join(' ')}${e.some(Boolean) ? ` · error: ${e.join(' ')}` : ''}`;
+  return `<svg class="spark" ${big ? `preserveAspectRatio="none"` : `width="${W}" height="${H}"`} viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}"><title>${label}</title>${bars}</svg>`;
+}
+function gauge(ctx) {
+  const at = DATA?.compact_at || 400000;
+  if (!ctx) return `<div class="gw"><span class="gauge"></span><span class="gk">-</span></div>`;
+  const r = Math.min(1, ctx / at), cls = r >= .85 ? 'bad' : r >= .6 ? 'warn' : '';
+  return `<div class="gw" title="context ${k(ctx)} จาก ${k(at)} (จุด compact) · ${Math.round(r * 100)}%"><span class="gauge ${cls}"><i style="width:${(r * 100).toFixed(0)}%"></i></span><span class="gk">${k(ctx)}</span></div>`;
+}
+// ปุ่มซ้ำกันทุกแถว → ชื่อสำหรับโปรแกรมอ่านจอขึ้นต้นด้วยคำบนปุ่มแล้วต่อด้วยชื่อแชต (แยกได้ว่าปุ่มของแชตไหน)
+const forChat = (verb, s) => `${verb}: ${title(s)}`;
+const copyBtn = s => `<button type="button" data-resume="${esc(s.resume)}" title="${esc(s.resume)}" aria-label="${esc(forChat('คัดลอก resume', s))}">คัดลอก resume</button>`;
+// แชตในแอป Claude desktop เปิดตรงได้ · แชตที่รันใน terminal ไม่มี app_id → คัดลอกคำสั่ง resume แทน
+const appUrl = s => `claude://code/continue?session=${encodeURIComponent(s.app_id)}`;
+const openBtn = s => s.app_id ? `<a class="btn" href="${esc(appUrl(s))}" title="เปิดแชตนี้ในแอป Claude" aria-label="${esc(forChat('เปิดแชต', s))}">เปิดแชต</a>` : copyBtn(s);
+function tagList(s) {   // [class, ข้อความบนป้าย, title] — ใช้ทั้งป้ายบนจอและ aria-label ของแถว
+  const out = [];
+  const n = int(s.subagents_running);
+  if (n) out.push([n > 4 ? 'bad' : 'sub', `subagent ${n}`, `agent ย่อยที่ยังทำงาน (ไฟล์ขยับใน 2.5 นาที)${n > 4 ? ' · เกินกติกา ≤ 4 ตัวพร้อมกัน' : ''}`]);
+  if (s.heavy_rank) out.push(['warn', 'กินหนัก', `กินโทเค็น ~${k(num(s.tokens_1h))} ใน 1 ชม. ล่าสุด · อันดับ ${int(s.heavy_rank)} ของทุกแชต (รวม subagent · อ่านแคชคิด 1/10)`]);
+  const bg = s.background;
+  const nb = bg ? int(bg.agents) + int(bg.commands) : 0;
+  if (nb) out.push(['sub', `เบื้องหลัง ${nb}`, `จบเทิร์นแล้ว แต่ยังรองานเบื้องหลัง — เสร็จแล้วแชตทำต่อเอง${bg.labels?.length ? ': ' + [].concat(bg.labels).join(' · ') : ''}`]);
+  if (bg && int(bg.servers)) out.push(['plain', `server ${int(bg.servers)}`, 'server ที่สั่งเปิดค้างไว้ในแชตนี้ ไม่มีวันจบเอง — แชตยังรอนายตามปกติ']);
+  return out;
+}
+const tags = s => tagList(s).map(([c, t, tip]) => `<span class="hp ${c}" title="${esc(tip)}">${esc(t)}</span>`).join('');
+
+// ---------- หัว + ตัวกรอง ----------
+function allSessions() {
+  return DATA ? DATA.projects.flatMap(p => p.sessions.map(s => ({ ...s, project: p.name }))) : [];
+}
+function renderFilters() {
+  const ss = allSessions();
+  // ทุกตัวเลขนับจากแถวที่อยู่บนหน้านี้จริง (แชตเงียบที่พับไว้ก็นับ — กด "แสดง" ในการ์ดเห็นได้)
+  const n = { need: ss.filter(needsMe).length, work: ss.filter(s => s.state === 'working').length, all: ss.length };
+  const tip = {
+    need: 'รอตอบ/อนุญาต + จบเทิร์นรอคำสั่ง (รวมเรื่องที่รับทราบแล้ว)',
+    work: 'กำลังทำงานอยู่ตอนนี้',
+    all: DATA ? `แชตที่ขยับใน ${DATA.days} วัน${DATA.totals.archived_hidden ? ` · ไม่นับแชตที่ archive ในแอปแล้ว ${DATA.totals.archived_hidden}` : ''}` : '',
+  };
+  const b = (key, label, cls = '') => `<button type="button" class="${cls}" data-filter="${key}" aria-pressed="${filter === key}" title="${esc(tip[key])}">${label} <b>${n[key]}</b></button>`;
+  keepFocus(() => { $('filters').innerHTML = b('need', 'รอนาย', 'need') + b('work', 'ทำงาน', 'work') + b('all', 'ทั้งหมด'); });
+  // ชื่อแท็บนับเฉพาะเรื่องที่ยังไม่รับทราบ · ด่วนก่อน
+  const fresh = ss.filter(s => needsMe(s) && acks[s.id] !== ackSig(s));
+  const shown = fresh.filter(isUrgent).length || fresh.length;
+  document.title = (shown ? `(${shown}) ` : '') + 'Agent Dashboard';
+}
+
+// ---------- คิวรอนาย ----------
+const ackSig = s => `${s.state}|${Date.parse(s.mtime) || 0}`;   // mtime เป็น ISO — แชตขยับ = ลายเซ็นใหม่
+const sigTime = sig => Number(String(sig).split('|').pop()) || 0;
+// ลบรายการรับทราบ/เด้งแล้ว เฉพาะเมื่อแชตขยับจริง (ยังอยู่ในรายการแต่ลายเซ็นเปลี่ยน/ไม่รอนายแล้ว)
+// หรือหายไปเกินช่วงที่สแกน — แชตหลุดรายการรอบเดียวต้องไม่ทำให้เด้งซ้ำหรือ "รับทราบ" หาย
+// เครื่องหมายที่ใหม่กว่าข้อมูลในมือ (อีกหน้าต่างเห็นข้อมูลสดกว่าแล้วกดรับทราบ) = เก็บไว้ ห้ามลบของหน้าต่างอื่นด้วยข้อมูลเก่า
+function pruneMarks() {
+  const byId = new Map(allSessions().map(s => [s.id, s]));
+  const old = Date.now() - (Number(DATA?.days) || 3) * 86400e3;
+  const keep = (id, sig, now) => {
+    const s = byId.get(id);
+    if (!s) return sigTime(sig) >= old;
+    return (needsMe(s) && now(s) === sig) || sigTime(sig) > (Date.parse(s.mtime) || 0);
+  };
+  let changed = false;
+  for (const [id, sig] of Object.entries(acks)) if (!keep(id, sig, ackSig)) { delete acks[id]; changed = true; }
+  if (changed) store.set('ad.acks', acks);
+  const n = notified.size;
+  notified = new Set([...notified].filter(x => keep(x.slice(0, x.indexOf('|')), x, nsig)));
+  if (notified.size !== n) store.set('ad.notified', [...notified]);
+}
+function ack(s) { syncStore(); acks[s.id] = ackSig(s); store.set('ad.acks', acks); closeNotes(); }
+function renderQueue() {
+  const rank = s => s.state === 'blocked' ? 0 : isUrgent(s) ? 1 : 2;
+  const rows = allSessions().filter(needsMe).sort((a, b) => rank(a) - rank(b) || sAge(a) - sAge(b));
+  const fresh = rows.filter(s => acks[s.id] !== ackSig(s));
+  const acked = rows.length - fresh.length;
+  const show = showAcked ? rows : fresh;
+  const q = $('queue');
+  q.hidden = !rows.length;
+  if (!rows.length) return;
+  const nu = fresh.filter(isUrgent).length, np = fresh.length - nu;
+  q.classList.toggle('urgent', nu > 0);
+  let h = nu || np ? `<h2>${nu ? `<span class="u">รอนายตอบ/อนุญาต ${nu}</span>` : ''}${np ? `<span class="p">จบเทิร์น รอคำสั่งถัดไป ${np}</span>` : ''}</h2>` : '';
+  if (!show.length) h += `<div class="qrow"><span></span><div class="why">ไม่มีเรื่องใหม่ — รับทราบไว้แล้ว ${acked} เรื่อง</div></div>`;
+  for (const s of show) {
+    const done = acks[s.id] === ackSig(s);
+    const why = s.state === 'blocked' ? `<div class="why bad">${esc(s.reason || 'รอนาย')}</div>`
+      : `<div class="why">${esc(s.reason || 'จบเทิร์นแล้ว')}</div>`;
+    const plain = !isUrgent(s);
+    h += `<div class="qrow${plain ? ' plain' : ''}${done ? ' acked' : ''}"><span class="dot ${esc(s.state)}" style="margin-top:8px"></span>
+      <button type="button" class="who" data-open="${esc(s.id)}" title="ดูรายละเอียด">${esc(title(s))} <small>· ${esc(s.project)} · ${plain ? 'จบเทิร์น' : 'รอมา'} ${ago(sAge(s))}</small></button>
+      <div class="acts">${openBtn(s)}${done ? '' :`<button type="button" data-ack="${esc(s.id)}" title="ซ่อนจนกว่าแชตนี้จะขยับ" aria-label="${esc(forChat('รับทราบ', s))}">รับทราบ</button>`}</div>
+      ${s.state === 'waiting' && s.last_assistant ? `<div class="ask">${esc(tail(s.last_assistant, 220))}</div>` : ''}${plain ? '' : why}</div>`;
+  }
+  if (acked) h += `<div class="qfoot">รับทราบแล้ว ${acked} เรื่อง (ซ่อนจนกว่าแชตจะขยับ) · <button class="link" type="button" data-toggle-acked>${showAcked ? 'ซ่อน' : 'แสดง'}</button></div>`;
+  keepFocus(() => { q.innerHTML = h; });
+}
+
+// วาดใหม่ด้วย innerHTML (ทุก 15 วิ) ทำโฟกัสหลุดไป <body> → จำตัวที่โฟกัสด้วยตัวเลือกที่หาเจอซ้ำได้ แล้วคืนโฟกัส
+// ตัวเลือกขึ้นต้นด้วยกล่องที่ไม่ถูกวาดทับ (คิว/การ์ด/ลิ้นชัก …) — ปุ่มเดียวกันมีทั้งในคิวและในลิ้นชัก ต้องหาในกล่องเดิม
+const FOCUS_KEYS = ['data-open', 'data-ack', 'data-filter', 'data-quiet', 'data-wake', 'data-resume', 'data-toggle-acked', 'data-close', 'href', 'id'];
+const FOCUS_SCOPES = ['#drawerwrap', '#queue', '#grid', '#sleepers', '#filters', '#ai', 'header'];
+function focusSel(el) {
+  if (!el || el === document.body || !el.getAttribute) return null;
+  const a = FOCUS_KEYS.find(k => el.hasAttribute(k));
+  if (!a) return null;
+  if (a === 'id') return '#' + CSS.escape(el.id);
+  const scope = FOCUS_SCOPES.find(s => el.closest(s));
+  return `${scope ? scope + ' ' : ''}${el.tagName.toLowerCase()}${el.classList.length ? '.' + CSS.escape(el.classList[0]) : ''}[${a}="${CSS.escape(el.getAttribute(a))}"]`;
+}
+function keepFocus(paint) {
+  const el = document.activeElement, sel = focusSel(el);
+  paint();
+  if (sel && !el.isConnected) document.querySelector(sel)?.focus({ preventScroll: true });
+}
+
+// ---------- ลิมิตแพ็กเกจ (5 ชม. / สัปดาห์) ----------
+// % = ทั้งบัญชี จากคำตอบล่าสุดของแชตไหนก็ได้ (ปลั๊กอินเขียน) · โทเค็น = transcript ในเครื่องนี้เท่านั้น (server นับ)
+const tok = v => { const n = num(v); return n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n)); };
+function left(sec) {
+  if (sec <= 0) return 'ถึงเวลาแล้ว';
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return 'อีก ' + (d ? `${d} วัน ${h} ชม.` : h ? `${h} ชม. ${m} นาที` : `${m} นาที`);
+}
+const when = (t, long) => new Date(t * 1000).toLocaleString('th-TH', long
+  ? { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+// ท่อนคั่นด้วย " · " · จุดอยู่ในท่อนหน้า = ตัดบรรทัดได้แค่หลังจุด (จุดไม่ไปขึ้นต้นบรรทัด — nbsp นอกท่อนไม่กันเบรกหลัง inline-block)
+const sg = s => `<span class="sg">${s}</span>`;
+const segs = parts => parts.filter(Boolean).map((p, i, a) => sg(i < a.length - 1 ? p + '&nbsp;·' : p)).join(' ');
+let lastLim = '';
+function renderLimits() {
+  const L = DATA?.limits, box = $('limits');
+  if (!L || !Array.isArray(L.windows) || !L.windows.length) { box.hidden = true; return; }
+  const now = Date.now() / 1000;
+  const html = L.windows.map(w => limHtml(w, L, now)).join('') + `<div class="limfoot">${segs([L.read_at
+    ? `% เป็นของทั้งบัญชี จากคำตอบล่าสุดของแชตไหนก็ได้ ${sg(`(อ่านเมื่อ ${ago(now - num(L.read_at))}ก่อน)`)}`
+    : 'ยังไม่มีค่า % — ปลั๊กอินจะได้ค่าหลังแชตไหนสักแชตตอบครั้งถัดไป', 'โทเค็นนับเฉพาะเครื่องนี้', 'ขีดบนแถบ = เวลาที่ผ่านไปของรอบ',
+    L.error && `<span class="err">นับโทเค็นไม่ได้: ${esc(L.error)}</span>`])}</div>`;
+  box.hidden = false;
+  if (html !== lastLim) { lastLim = html; box.innerHTML = html; }
+}
+function limHtml(w, L, now) {
+  const span = num(w.span), reset = w.resets_at == null ? null : num(w.resets_at);
+  const pct = w.percent == null ? null : num(w.percent), long = span > 86400;
+  const lvl = pct == null ? 'none' : pct >= 85 ? 'bad' : pct >= 60 ? 'warn' : '';
+  const start = reset && span ? reset - span : null;
+  const el = start ? Math.min(1, Math.max(0, (now - start) / span)) : null;
+  let pace = '';
+  if (pct != null && el) {
+    if (pct >= 100) pace = '<span class="bad">ชนลิมิตแล้ว</span>';
+    else if (pct > 0) {   // ใช้ต่อด้วยอัตราเท่าที่ผ่านมาของรอบนี้
+      const hit = start + (now - start) * 100 / pct;
+      pace = hit < reset ? `<span class="bad">ตามจังหวะนี้ชนลิมิตราว ${when(hit, long)}</span>` : `ตามจังหวะนี้จบรอบที่ ~${Math.round(pct / el)}%`;
+    }
+  }
+  const infoLn = segs([reset && `รีเซ็ต ${when(reset, long)} (${left(reset - now)})`, pace, w.note && esc(w.note)]);
+  const t = w.tokens;
+  const tokLn = t ? `<div class="ln" title="ป้อนใหม่ ${int(t.input).toLocaleString()} · เขียนแคช ${int(t.cache_write).toLocaleString()} · อ่านแคช ${int(t.cache_read).toLocaleString()} · ตอบ ${int(t.output).toLocaleString()}">`
+      + segs([`โทเค็นเครื่องนี้ <b>${tok(t.total)}</b>`, `ตอบ ${tok(t.output)}`, `เขียนแคช ${tok(t.cache_write)}`, `อ่านแคช ${tok(t.cache_read)}`]) + '</div>'
+      + (Array.isArray(t.by_model) && t.by_model.length ? `<div class="ln">${segs(t.by_model.slice(0, 4).map(([n, v]) => `${esc(n)} ${tok(v)}`))}</div>` : '')
+    : span && !L.counted ? '<div class="ln">กำลังนับโทเค็นรอบแรก (ราว 1 นาที)…</div>' : '';
+  const valtext = pct == null ? 'ยังไม่มีค่า' : `ใช้ไป ${pct}%` + (el != null ? ` · เวลาผ่านไป ${Math.round(el * 100)}%` : '');
+  return `<div class="lim"><h2>${esc(w.label || w.kind)}<span class="pct ${lvl}">${pct == null ? '—' : pct + '%'}</span></h2>
+    <div class="lbar ${lvl}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct ?? 0}" aria-valuetext="${esc(valtext)}" aria-label="${esc(w.label || w.kind)}">`
+    + `<i style="width:${Math.min(100, pct ?? 0)}%"></i>${el != null ? `<span class="now" style="left:${(el * 100).toFixed(1)}%"></span>` : ''}</div>
+    ${infoLn ? `<div class="ln">${infoLn}</div>` : ''}${tokLn}</div>`;
+}
+
+// ---------- AI สรุป ----------
+function summAge() { return SUMM?.summary ? (Date.now() - Date.parse(SUMM.summary.generated)) / 1000 : null; }
+// วาดใหม่เฉพาะเมื่อ HTML เปลี่ยน · โปรแกรมอ่านจอได้ยินแค่ตอน "สรุปใหม่เสร็จ"/"ผิดพลาด" (ไม่อ่านทั้งก้อนซ้ำทุกรอบ)
+// "x นาทีก่อน" อยู่นอก HTML ที่เทียบ (เติมทีหลังด้วย textContent) — นาทีขยับแล้วไม่วาดทับ <details> ที่เปิดอยู่/โฟกัส
+let lastAI = '', heardGen, heardErr = '', summErr = '', posting = false;
+const aiErr = () => [SUMM?.error, summErr, postErr, authLost && AUTH_MSG].filter(Boolean).join(' · ');
+function renderAI() {
+  const box = $('ai'), html = aiHtml();
+  if (html !== lastAI) {
+    lastAI = html;
+    const wasOpen = box.querySelector('details')?.open;
+    keepFocus(() => { box.innerHTML = html; });
+    const det = box.querySelector('details');
+    if (wasOpen && det) det.open = true;
+  }
+  const sa = box.querySelector('.sage'), st = `${ago(summAge())}ก่อน`;
+  if (sa && sa.textContent !== st) sa.textContent = st;
+  const gen = SUMM?.summary?.generated || '', err = aiErr();
+  if (!SUMM && !err) return;
+  if (heardGen !== undefined && gen && gen !== heardGen) $('ailive').textContent = 'AI สรุปใหม่เสร็จแล้ว';
+  if (heardGen !== undefined && err && err !== heardErr) $('ailive').textContent = 'สรุปไม่สำเร็จ: ' + err;
+  heardGen = gen; heardErr = err;
+}
+function aiHtml() {
+  const s = SUMM;
+  if (!s) return authLost ? `<div class="err">${esc(AUTH_MSG)}</div>` : '<div class="muted">กำลังโหลดสรุป…</div>';
+  const sm = s.summary, d = sm?.data;
+  const tag = s.running ? '<span class="tag">กำลังคิด…</span>' : s.stale ? '<span class="tag stale">ข้อมูลเปลี่ยนหลังสรุป</span>' : sm ? '<span class="tag">ล่าสุด</span>' : '';
+  let body;
+  if (d) {
+    body = `<div class="ov">${tag}${esc(d.overview)}</div>`;
+    if (d.priorities?.length) body += `<ol>${d.priorities.slice(0, 3).map(p => `<li>${esc(p)}</li>`).join('')}</ol>`;
+  } else if (sm) {
+    body = `<div class="ov">${tag}สรุปนี้เป็นรูปแบบเก่า (เรียงความ) — กด "สรุปใหม่" เพื่อได้แบบแยกต่อโปรเจกต์</div>
+      <details><summary id="aisum" class="muted" style="cursor:pointer;font-size:12.5px">อ่านสรุปเดิม</summary><div class="md">${md(sm.text)}</div></details>`;
+  } else body = `<div class="ov">${tag}ยังไม่มีสรุป — กด "สรุปใหม่" ให้ AI อ่านทุกโปรเจกต์ (~30 วิ)</div>`;
+  const meta = sm ? `AI สรุปเมื่อ ${esc(String(sm.generated).slice(11, 16))} (<span class="sage"></span>) · ${esc(sm.model)} · ${esc(sm.seconds)} วิ${s.auto ? ' · สรุปเองเมื่องานเปลี่ยน' : ' · สรุปเฉพาะตอนกดปุ่ม'}` : '';
+  const err = aiErr();
+  // aria-disabled แทน disabled: ปุ่มที่ disabled ทิ้งโฟกัสไป <body> ทันทีที่กด Enter
+  const busy = s.running || posting || authLost;
+  return `${body}<div class="meta">${meta}</div>${err ? `<div class="err">${esc(err)}</div>` : ''}
+    <div class="side"><button type="button" id="sumbtn"${busy ? ' aria-disabled="true"' : ''}>${s.running || posting ? 'กำลังสรุป…' : 'สรุปใหม่'}</button></div>`;
+}
+function md(text) {
+  let html = '', list = false;
+  for (const raw of String(text || '').split('\n')) {
+    const l = raw.trimEnd(), li = l.match(/^\s*[-*]\s+(.*)/) || l.match(/^\s*\d+\.\s+(.*)/);
+    if (li) { if (!list) { html += '<ul>'; list = true; } html += `<li>${inline(li[1])}</li>`; continue; }
+    if (list) { html += '</ul>'; list = false; }
+    if (/^#{1,3}\s/.test(l)) html += `<h3>${inline(l.replace(/^#+\s/, ''))}</h3>`; else if (l.trim()) html += `<p>${inline(l)}</p>`;
+  }
+  return html + (list ? '</ul>' : '');
+}
+// ช่องที่ AI ใส่ "ไม่ชัดจากข้อมูล"/"ไม่มี" = ว่าง (ไม่ต้องโชว์)
+const real = v => { const t = String(v ?? '').trim(); return t && !/^(ไม่ชัด|ไม่มี|-|—|n\/a)/i.test(t) ? t : ''; };
+function aiFor(name) {
+  const ps = SUMM?.summary?.data?.projects || [];
+  return ps.find(p => p.name === name) || ps.find(p => String(p.name).toLowerCase() === name.toLowerCase());
+}
+
+// ---------- การ์ดโปรเจกต์ ----------
+function visibleSessions(p) {
+  return p.sessions.filter(s => filter === 'need' ? needsMe(s) : filter === 'work' ? s.state === 'working' : true);
+}
+function sessRow(s) {
+  const hl = health(s), [acls, atext] = action(s);
+  const dim = s.state === 'idle' ? ' dim' : '';
+  const ageWhat = s.state === 'working' ? 'ขยับล่าสุด' : 'อยู่สถานะนี้มา';
+  // role=button ทำให้โปรแกรมอ่านจอไม่อ่านของข้างใน → ชื่อแถวต้องเล่าครบ: ชื่อ · สถานะ · ป้าย · กำลังทำอะไร · นานเท่าไร
+  const label = [title(s), stateTh(s), s.worktree && `worktree ${s.worktree}`, hl && hl[0] !== 'ok' && (hl[1] + (hl[2] ? ` (${hl[2]})` : '')),
+    ...tagList(s).map(t => t[1]), atext, `${ageWhat} ${ago(moved(s))}`].filter(Boolean).join(' · ');
+  return `<div class="sess${dim}" tabindex="0" role="button" data-open="${esc(s.id)}" aria-label="${esc(label)}">
+    <span class="dot ${esc(s.state)}" title="${esc(stateTh(s))}"></span>
+    <div class="main"><div class="t"><span class="name" title="${esc(title(s))}">${esc(title(s))}</span>${s.worktree ? `<span class="wt" title="${esc(s.worktree)}">${esc(s.worktree)}</span>` : ''}${hl ? `<span class="hp ${hl[0]}" title="${esc(hl[2])}">${hl[1]}</span>` : ''}${tags(s)}</div>
+      <div class="act ${acls}" title="${esc(atext)}">${esc(atext)}</div></div>
+    <div class="sp">${spark(s)}</div>${gauge(s.ctx_tokens)}<span class="age" title="${ageWhat}">${ago(moved(s))}</span></div>`;
+}
+function stateTh(s) {
+  const m = { working: 'กำลังทำ', blocked: 'รอนาย', waiting: 'จบเทิร์น รอคำสั่ง', recent: 'เพิ่งเงียบ', idle: 'เงียบ' };
+  return (m[s.state] || s.state) + (s.state_source === 'mtime' ? ' (เดาจากเวลาไฟล์)' : '');
+}
+function projCard(p, vis) {
+  const ai = aiFor(p.name);
+  // นับแบบเดียวกับคิว: เรื่องที่รับทราบแล้วไม่นับเป็น "รอตอบ/จบเทิร์น" — แยกเป็นป้ายจาง ๆ
+  const pend = p.sessions.filter(needsMe), fresh = pend.filter(s => acks[s.id] !== ackSig(s));
+  const urgentN = fresh.filter(isUrgent).length, doneN = fresh.length - urgentN, ackedN = pend.length - fresh.length;
+  const work = p.sessions.filter(s => s.state === 'working').length;
+  let h = `<article class="card proj"><div class="ph"><h3>${esc(p.name)}</h3>`;
+  if (urgentN) h += `<span class="badge need">รอตอบ ${urgentN}</span>`;
+  if (doneN) h += `<span class="badge idlew">จบเทิร์น ${doneN}</span>`;
+  if (ackedN) h += `<span class="badge acked" title="ยังรอนายอยู่ แต่รับทราบแล้ว — ซ่อนจากคิวจนกว่าแชตจะขยับ">รับทราบแล้ว ${ackedN}</span>`;
+  if (work) h += `<span class="badge work">ทำงาน ${work}</span>`;
+  h += `<span class="meta">ขยับล่าสุด ${ago(p.last_age_sec)}</span></div>`;
+  if (ai) {
+    h += `<div class="aip"><div class="l1"><span class="hd ${esc(ai.health)}" title="AI ประเมิน: ${esc(ai.health)}"></span><b>${esc(ai.doing)}</b></div>`;
+    if (real(ai.progress)) h += `<div class="ln">${esc(ai.progress)}</div>`;
+    if (real(ai.failed)) h += `<div class="ln fail">ลองแล้วไม่เวิร์ก: ${esc(ai.failed)}</div>`;
+    if (real(ai.waiting_on)) h += `<div class="ln wait">รอนาย: ${esc(ai.waiting_on)}</div>`;
+    h += `<div class="when">AI · ${ago(summAge())}ก่อน${SUMM?.stale ? ' · ก่อนข้อมูลล่าสุด' : ''}</div></div>`;
+  }
+  if (p.hub) {
+    const last = p.hub.logs[0];
+    h += `<div class="ctxline"><span class="k hub">HUB</span><span class="txt" title="${esc(p.hub.title)}">${esc(p.hub.title)} · ${p.hub.lanes.length} สาย${last ? ` · log ล่าสุด ${esc(last.name)} ${ago(last.age_sec)}` : ''}</span></div>`;
+  }
+  for (const w of p.worklogs) {
+    const st = tail(w.status, 160) || '(ไม่มีสถานะ)';
+    h += `<div class="ctxline"><span class="k wl">WORKLOG${w.worktree ? ` · ${esc(w.worktree)}` : ''}</span><span class="txt" title="${esc(st)}">${esc(st)}</span></div>`;
+  }
+  const loud = vis.filter(s => !isQuiet(s)), quiet = vis.filter(isQuiet);
+  const shown = showQuiet.has(p.name) ? vis : loud;
+  h += `<div class="sessions">${shown.map(sessRow).join('')}`;
+  if (quiet.length) h += `<div class="quiet">${showQuiet.has(p.name) ? '' : `ซ่อน ${quiet.length} แชตเงียบ (> 2 ชม.) · `}<button class="link" type="button" data-quiet="${esc(p.name)}">${showQuiet.has(p.name) ? 'ซ่อนแชตเงียบ' : 'แสดง'}</button></div>`;
+  if (num(p.session_count) > p.sessions.length) h += `<div class="quiet">+ อีก ${num(p.session_count) - p.sessions.length} แชตเก่าใน ${num(DATA.days)} วัน (ไม่แสดง)</div>`;
+  return h + `</div></article>`;
+}
+function renderGrid() {
+  if (!DATA) return;
+  const projs = [...DATA.projects].sort((a, b) =>
+    (b.sessions.some(needsMe) - a.sessions.some(needsMe)) || ((a.last_age_sec ?? 1e12) - (b.last_age_sec ?? 1e12)));
+  const cards = [], sleepers = [];
+  for (const p of projs) {
+    const vis = visibleSessions(p);
+    const alive = vis.some(s => !isQuiet(s));
+    if (filter !== 'all' ? vis.length : (alive || wake.has(p.name))) cards.push(projCard(p, vis));
+    else if (filter === 'all') sleepers.push(p);
+  }
+  const sl = $('sleepers');
+  sl.hidden = !sleepers.length;
+  keepFocus(() => {
+    $('grid').innerHTML = cards.join('') || `<div class="card empty">${filter === 'need' ? 'ไม่มีแชตไหนรอนาย 🎉' : filter === 'work' ? 'ไม่มีแชตไหนทำงานอยู่ตอนนี้' : 'ไม่มีข้อมูล'}</div>`;
+    sl.innerHTML = `<span>เงียบเกิน 2 ชม.:</span>` + sleepers.map(p => `<button type="button" data-wake="${esc(p.name)}" title="ขยับล่าสุด ${ago(p.last_age_sec)}">${esc(p.name)} <span class="muted">${ago(p.last_age_sec)}</span></button>`).join('');
+  });
+}
+
+// ---------- ลิ้นชัก ----------
+let opener = null;   // ตัวที่กดเปิดลิ้นชัก (ตัวเลือก) — ปิดแล้วคืนโฟกัสให้
+let drawerHtml = '', drawerId = null, openMiss = 0;
+function drawerBody(s) {
+  const hl = health(s);
+  const sec = (h, body) => body ? `<div class="sec"><h4>${h}</h4>${body}</div>` : '';
+  const box = t => t ? `<div class="box">${esc(t)}</div>` : '';
+  const bg = s.background;
+  const at = num(DATA.compact_at) || 400000;
+  // อายุสถานะ (.dage) เติมทีหลังด้วย textContent — ขยับทุกรอบ ถ้าอยู่ใน HTML จะวาดทับทั้งลิ้นชักทุก 15 วิ
+  return `<div class="scrim" data-close></div><aside class="drawer" role="dialog" aria-modal="true" aria-label="รายละเอียดแชต">
+    <button class="x" type="button" data-close aria-label="ปิด">✕</button>
+    <h2>${esc(title(s))}</h2>
+    <div class="muted" style="font-size:13px"><span class="dot ${esc(s.state)}"></span> ${esc(stateTh(s))} · ${esc(s.project)}${s.worktree ? ` · ${esc(s.worktree)}` : ''} · <span class="dage"></span>
+      ${hl ? ` · <span class="hp ${hl[0]}">${hl[1]}</span>` : ''} ${tags(s)}</div>
+    ${s.reason ? `<div style="margin-top:6px;font-size:13.5px" class="${s.state === 'blocked' ? 'err' : ''}">${esc(s.reason)}</div>` : ''}
+    ${[].concat(s.flags || []).map(f => `<div style="font-size:13px;color:var(--warn)">⚠ ${esc(f)}</div>`).join('')}
+    <div class="sec" style="margin-top:12px;display:flex;gap:6px;flex-wrap:wrap">${s.app_id ? openBtn(s) : ''}${copyBtn(s)}</div>
+    ${sec('จังหวะงาน 1 ชม. ล่าสุด (แท่งละ 5 นาที)', `<div class="bigspark">${spark(s, true)}</div><div class="axis"><span>60 นาทีก่อน</span><span>30</span><span>ตอนนี้</span></div>`)}
+    ${sec('กำลังทำ / ทำล่าสุด', s.last_tool ? `<div class="box">${esc(thaiTool(s.last_tool))}\n<span class="muted mono" style="font-size:11.5px">${esc(s.last_tool)}</span></div>` : '')}
+    ${sec('คำตอบล่าสุดของ AI', box(s.last_assistant))}
+    ${sec('นายสั่งล่าสุด', box(s.last_user))}
+    ${sec('งานตั้งต้น (ข้อความแรก)', s.first_user !== s.last_user ? box(s.first_user) : '')}
+    ${sec('error ล่าสุด', box(s.last_error))}
+    ${sec('ตัวเลข', `<dl class="facts">
+      <dt>context</dt><dd>${s.ctx_tokens ? `${k(num(s.ctx_tokens))} / ${k(at)} (${Math.round(num(s.ctx_tokens) / at * 100)}%)` : '-'}</dd>
+      <dt>output รวม</dt><dd>${s.out_tokens ? k(num(s.out_tokens)) : '-'} tokens</dd>
+      <dt>กิน 1 ชม.</dt><dd>${s.tokens_1h ? k(num(s.tokens_1h)) : '-'} tokens (รวม subagent · อ่านแคชคิด 1/10)${s.heavy_rank ? ` · อันดับ ${int(s.heavy_rank)}` : ''}</dd>
+      <dt>subagent</dt><dd>${int(s.subagents_running)} ตัวที่ยังทำงาน</dd>
+      ${bg ? `<dt>เบื้องหลัง</dt><dd>agent ${int(bg.agents)} · คำสั่ง ${int(bg.commands)} · server ${int(bg.servers)}${bg.labels?.length ? `<br><span class="muted">${esc([].concat(bg.labels).join(' · '))}</span>` : ''}</dd>` : ''}
+      <dt>tool</dt><dd>${int(s.tool_calls)} ครั้ง · error ${int(s.tool_errors)} (40 ครั้งล่าสุด ${int(s.recent_errors)}) · ซ้ำสูงสุด ${int(s.repeat_max)}</dd>
+      <dt>model</dt><dd>${esc(s.model || '-')}</dd><dt>branch</dt><dd>${esc(s.branch || '-')}</dd>
+      <dt>cwd</dt><dd class="raw">${esc(s.cwd)}</dd><dt>id</dt><dd class="raw">${esc(s.id)}</dd></dl>`)}
+  </aside>`;
+}
+function renderDrawer(fromPoll = false) {
+  const wrap = $('drawerwrap');
+  const s = OPEN && allSessions().find(x => x.id === OPEN);
+  if (OPEN && !s) {
+    // แชตหลุดรายการรอบเดียว (เช่นโดนเพดานแชตต่อโปรเจกต์ตัด) → ค้างลิ้นชักเดิมไว้ · หายสองรอบติด → ปิดแบบคืนโฟกัสให้ตัวที่กดเปิด
+    if (fromPoll) openMiss++;
+    if (openMiss < 2 && drawerId === OPEN && wrap.querySelector('.drawer')) return;
+    closeDrawer(); return;
+  }
+  openMiss = 0;
+  document.querySelector('.wrap').inert = !!s;   // aria-modal: Tab ต้องวนอยู่ในลิ้นชัก ไม่หลุดไปหลังฉาก
+  if (!s) { drawerHtml = ''; drawerId = null; wrap.innerHTML = ''; return; }
+  // รอบอัปเดตอัตโนมัติไม่วาดทับตอนผู้ใช้กำลังคลุมข้อความในลิ้นชัก (คัดลอกไม่ทัน)
+  const sel = getSelection();
+  if (fromPoll && sel && !sel.isCollapsed && wrap.contains(sel.anchorNode)) return;
+  const html = drawerBody(s);
+  if (html !== drawerHtml || drawerId !== s.id || !wrap.querySelector('.drawer')) {
+    // ข้อมูลเปลี่ยนจริงถึงวาดใหม่ · จำตำแหน่งเลื่อนของลิ้นชักและของกล่องข้อความยาวแต่ละกล่อง (ผูกกับหัวข้อ) แล้วคืนให้
+    const same = drawerId === s.id, key = b => b.closest('.sec')?.querySelector('h4')?.textContent || '';
+    const scroll = same ? wrap.querySelector('.drawer')?.scrollTop || 0 : 0;
+    const inner = same ? new Map([...wrap.querySelectorAll('.box')].map(b => [key(b), b.scrollTop])) : new Map();
+    drawerHtml = html; drawerId = s.id;
+    keepFocus(() => { wrap.innerHTML = html; });
+    const d = wrap.querySelector('.drawer');
+    if (d) d.scrollTop = scroll;
+    for (const b of wrap.querySelectorAll('.box')) { const t = inner.get(key(b)); if (t) b.scrollTop = t; }
+  }
+  const age = wrap.querySelector('.dage'), txt = `${s.state === 'working' ? 'ขยับ' : 'อยู่สถานะนี้มา'} ${ago(moved(s))}`;
+  if (age && age.textContent !== txt) age.textContent = txt;
+}
+function openDrawer(id) {
+  if (!OPEN) opener = focusSel(document.activeElement);
+  OPEN = id; renderDrawer();
+  $('drawerwrap').querySelector('.x')?.focus();
+}
+function closeDrawer() {
+  const id = OPEN; OPEN = null; openMiss = 0; renderDrawer();
+  // แถวที่กดเปิดหายไปแล้ว (แชตหลุดรายการ) → ส่งโฟกัสไปปุ่มกรองที่เลือกอยู่ ไม่ปล่อยหล่นไป <body>
+  (opener && document.querySelector(opener) || document.querySelector(`.sess[data-open="${CSS.escape(id || '')}"]`)
+    || $('filters').querySelector('[aria-pressed="true"]'))?.focus();
+  opener = null;
+}
+
+// ---------- แจ้งเตือน + เสียง ----------
+// เด้งเฉพาะเรื่องที่เพิ่งเข้าคิว (ไม่เด้งตอนเปิดหน้า — คิวโชว์อยู่แล้ว) · เรื่องที่รับทราบแล้วไม่เด้ง
+let notifyOn = store.get('ad.notify', false), primed = false;
+const nsig = s => `${s.id}|${ackSig(s)}`;
+const canNotify = () => 'Notification' in window && Notification.permission === 'granted';
+let AC = null;
+function audio() {
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch {}
+  return AC;
+}
+function beep(urgent) {   // ด่วน = สองเสียงสูง-ต่ำ · จบเทิร์น = เสียงเดียวเบา ๆ
+  const ac = audio();
+  if (!ac || ac.state !== 'running') return;
+  (urgent ? [880, 660] : [660]).forEach((f, i) => {
+    const o = ac.createOscillator(), g = ac.createGain(), t0 = ac.currentTime + i * .18;
+    o.type = 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(urgent ? .16 : .08, t0 + .02);
+    g.gain.exponentialRampToValueAtTime(.0001, t0 + .16);
+    o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + .18);
+  });
+}
+function goTo(s) {   // คลิกแจ้งเตือน → เปิดแชตในแอป (ถ้ามี) + เปิดลิ้นชักไว้ให้เห็นบนหน้านี้
+  window.focus(); openDrawer(s.id);
+  if (s.app_id) { const a = document.createElement('a'); a.href = appUrl(s); a.click(); }
+}
+// แจ้งเตือนที่ยังค้างบนจอ (id แชต → Notification) — แบบด่วนเป็น requireInteraction ไม่หายเอง ต้องเก็บเมื่อรับทราบ/แชตขยับ
+const notes = new Map();
+function closeNotes() {
+  if (!notes.size) return;
+  const byId = new Map(allSessions().map(s => [s.id, s]));
+  for (const [id, n] of notes) {
+    const s = byId.get(id);   // แชตหลุดรายการรอบเดียว → ปล่อยไว้ก่อน
+    if (s && (!needsMe(s) || acks[id] === ackSig(s))) { try { n.close(); } catch {} notes.delete(id); }
+  }
+}
+// สองหน้าต่างโพลพร้อมกัน → ล็อกข้ามหน้าต่าง ให้อ่าน-เขียน "เด้งแล้ว" ทีละหน้าต่าง (ไม่เด้ง/ไม่ส่งเสียงซ้ำ)
+function notifyNew() {
+  let ran = false;
+  const run = () => { ran = true; notifyNewLocked(); };
+  try {
+    if (navigator.locks?.request) return navigator.locks.request('ad-notify', run).catch(e => { if (!ran) run(); else console.error(e); });
+  } catch {}
+  run();
+}
+function notifyNewLocked() {
+  // อ่านของหน้าต่างอื่นก่อน — เรื่องที่อีกหน้าต่างเด้งไปแล้วไม่เด้งซ้ำ
+  syncStore(); pruneMarks();
+  const fresh = allSessions().filter(s => needsMe(s) && !notified.has(nsig(s)) && acks[s.id] !== ackSig(s));
+  for (const s of fresh) notified.add(nsig(s));
+  if (fresh.length) store.set('ad.notified', [...notified]);
+  const first = !primed;
+  primed = true;
+  if (first || !notifyOn || !fresh.length) return;
+  fresh.sort((a, b) => isUrgent(b) - isUrgent(a));
+  if (canNotify()) {
+    for (const s of fresh.slice(0, 3)) {
+      const n = new Notification(`${isUrgent(s) ? 'รอนายตอบ' : 'จบเทิร์น'} · ${title(s)}`, {
+        body: `${s.project} — ${isUrgent(s) ? (s.reason || tail(s.last_assistant, 120) || 'รอนาย') : tail(s.last_assistant, 120)}`,
+        tag: s.id, requireInteraction: isUrgent(s), silent: true });
+      notes.set(s.id, n);
+      n.onclose = () => { if (notes.get(s.id) === n) notes.delete(s.id); };
+      n.onclick = () => { n.close(); goTo(s); };
+    }
+    if (fresh.length > 3) new Notification(`+ อีก ${fresh.length - 3} แชตรอนาย`, { tag: 'more', silent: true });
+  }
+  beep(fresh.some(isUrgent));
+}
+async function toggleBell() {
+  audio();   // คลิกนี้ปลดล็อกเสียงของเบราว์เซอร์
+  if (!notifyOn && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission();
+  notifyOn = !notifyOn; store.set('ad.notify', notifyOn); renderTools();
+  if (!notifyOn) return;
+  beep(false);
+  if (canNotify()) new Notification('แจ้งเตือนเปิดแล้ว', { body: 'จะเด้งเมื่อมีแชตเข้าคิวรอนาย · คลิกแจ้งเตือนเพื่อไปที่แชต', tag: 'hello', silent: true });
+}
+document.addEventListener('pointerdown', () => { if (notifyOn) audio(); });
+
+// ---------- ธีม ----------
+const THEMES = { auto: '◐ ธีมตามเครื่อง', light: '☀ ธีมสว่าง', dark: '☾ ธีมมืด' };
+function cycleTheme() {   // ถือธีมในตัวแปร — localStorage ถูกบล็อกก็ยังสลับได้ (แค่จำข้ามการเปิดใหม่ไม่ได้)
+  const order = Object.keys(THEMES);
+  theme = order[(order.indexOf(theme) + 1) % order.length];
+  store.set('ad.theme', theme);
+  if (theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = theme;
+  renderTools();
+}
+function renderTools() {
+  const b = $('bellbtn'), perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  b.setAttribute('aria-pressed', String(notifyOn));
+  b.classList.toggle('blocked', notifyOn && perm === 'denied');
+  b.textContent = !notifyOn ? '🔕 แจ้งเตือนปิด' : perm === 'granted' ? '🔔 แจ้งเตือนเปิด' : perm === 'denied' ? '🔕 ถูกบล็อก · เสียงอย่างเดียว' : '🔔 เสียงอย่างเดียว';
+  b.title = perm === 'denied' ? 'เบราว์เซอร์บล็อกการแจ้งเตือนของหน้านี้ — กดไอคอนข้างช่องที่อยู่ → อนุญาตการแจ้งเตือน แล้วรีเฟรช'
+    : 'เด้งแจ้งเตือน + เสียง เมื่อมีแชตเข้าคิวรอนาย (ต้องเปิดหน้านี้ค้างไว้)';
+  $('themebtn').textContent = THEMES[theme] || THEMES.auto;
+  $('themebtn').title = 'กดเพื่อสลับ: ตามเครื่อง → สว่าง → มืด';
+}
+
+// ---------- โหลด ----------
+// prune=false: วาดตามอีกหน้าต่าง (storage event) ด้วยข้อมูลในมือที่อาจเก่ากว่า — ห้ามลบเครื่องหมายของหน้าต่างอื่น
+function renderAll(fromPoll = false, prune = true) {
+  syncStore(); if (prune) pruneMarks();
+  renderFilters(); renderQueue(); renderGrid(); renderDrawer(fromPoll); closeNotes();
+}
+function renderStamp() {
+  const st = $('stamp'), arch = DATA?.totals?.archived_hidden;
+  st.classList.toggle('bad', !!(authLost || dataErr));
+  st.title = !authLost && arch ? `แชตที่ archive ในแอป Claude แล้ว ${arch} แชตไม่แสดง (ยกเว้นที่ยังทำงาน/รอนายกดอนุญาต)` : '';
+  if (authLost) { st.textContent = AUTH_MSG; return; }
+  if (!DATA) { st.textContent = dataErr || 'กำลังโหลด…'; return; }
+  st.textContent = `ข้อมูล ${String(DATA.generated).slice(11, 19)} · ย้อน ${num(DATA.days)} วัน${arch ? ` · ไม่นับ archive ${arch}` : ''}`
+    + (dataErr ? ` · ${dataErr} (แสดงข้อมูลรอบก่อน)` : '');
+}
+// 401 = cookie หมด/ไม่มี → บอกทางกลับ แล้วหยุดโพลจนกว่าจะรีโหลด (ยิงต่อก็ได้ 401 ซ้ำเปล่า ๆ)
+function lostAuth() {
+  if (authLost) return;
+  authLost = true;
+  timers.forEach(clearInterval); timers = [];
+  renderStamp(); renderAI();
+}
+async function getJSON(url) {
+  const opt = { cache: 'no-store' };
+  if (window.AbortSignal?.timeout) opt.signal = AbortSignal.timeout(30000);   // server ค้าง → ไม่ให้รอบนี้ค้างตลอดไปจนรอบใหม่ไม่ได้เริ่ม
+  const r = await fetch(url, opt);
+  if (r.status === 401) { lostAuth(); throw Object.assign(new Error('HTTP 401'), { auth: true }); }
+  let body = null;
+  try { body = await r.json(); } catch {}
+  if (!r.ok) throw Object.assign(new Error(String(body?.error || `HTTP ${r.status}`).slice(0, 300)), { http: true });
+  if (!body || typeof body !== 'object') throw Object.assign(new Error('server ตอบกลับไม่ใช่ JSON'), { http: true });
+  return body;
+}
+// โพลไม่ซ้อนกัน: รอบก่อนยังไม่กลับ → จดไว้แล้วยิงต่อทันทีที่รอบก่อนจบ · คำตอบที่เลขรอบไม่ใช่ล่าสุดทิ้ง (ไม่ให้ของเก่าทับของใหม่)
+function poller(run) {
+  let busy = false, again = false, seq = 0;
+  const go = async () => {
+    if (authLost) return;
+    if (busy) { again = true; return; }
+    busy = true; again = false;
+    const my = ++seq;
+    try { await run(() => my === seq && !authLost); } finally { busy = false; }
+    if (again) return go();
+  };
+  go.drop = () => { seq++; };   // ทิ้งคำตอบที่กำลังมา (เช่นหลังสั่งสรุปใหม่ ของที่ขอไว้ก่อนเก่ากว่าแน่)
+  return go;
+}
+const loadData = poller(async current => {
+  let d;
+  try { d = await getJSON('/api/data'); }
+  catch (e) {
+    if (!current() || e.auth) return;
+    dataErr = e.http ? `โหลดข้อมูลไม่ได้: ${e.message}` : 'โหลดข้อมูลไม่ได้ — server ปิดอยู่?';
+    renderStamp(); return;
+  }
+  if (!current()) return;
+  DATA = d; dataErr = '';
+  try {
+    $('cat').textContent = k(num(DATA.compact_at));
+    renderStamp();
+    renderLimits();
+    renderAll(true);
+    notifyNew();
+  } catch (e) { dataErr = 'แสดงผลไม่ได้: ' + e; renderStamp(); console.error(e); }
+});
+const loadSummary = poller(async current => {
+  let s;
+  try { s = await getJSON('/api/summary'); }
+  catch (e) {   // server ปิด — loadData แจ้งแล้ว · server ตอบ error → เก็บสรุปเดิมไว้ แล้วโชว์ข้อความ error
+    if (current() && e.http) { summErr = `โหลดสรุปไม่ได้: ${e.message}`; renderAI(); }
+    return;
+  }
+  if (!current()) return;
+  const prev = JSON.stringify(SUMM);
+  SUMM = s; summErr = '';
+  renderAI();   // ไม่เปลี่ยน = ไม่วาด (เทียบ HTML) · เวลา "x นาทีก่อน" ขยับเองตามนาที
+  if (JSON.stringify(SUMM) !== prev) renderGrid();
+});
+// อีกหน้าต่างกดรับทราบ → หน้านี้ตามทัน (ไม่ลบเครื่องหมาย — ข้อมูลในมือหน้านี้อาจเก่ากว่าของหน้าต่างที่กด)
+addEventListener('storage', ev => { if (ev.key === 'ad.acks' && DATA) renderAll(false, false); });
+
+document.addEventListener('click', async ev => {
+  const t = ev.target;
+  const r = t.closest('button[data-resume]');
+  if (r) {
+    ev.stopPropagation();
+    try {   // ชื่อปุ่ม (aria-label) ไม่เปลี่ยนตามข้อความบนปุ่ม → แจ้งโปรแกรมอ่านจอทาง live region แทน
+      await navigator.clipboard.writeText(r.dataset.resume); r.textContent = 'คัดลอกแล้ว ✓';
+      $('ailive').textContent = 'คัดลอกคำสั่ง resume แล้ว';
+    } catch { prompt('คัดลอกคำสั่งนี้ไปวางใน PowerShell', r.dataset.resume); }
+    setTimeout(() => { r.textContent = 'คัดลอก resume'; }, 1800);
+    return;
+  }
+  const go = t.closest('a.btn');
+  if (go) {   // เปิดแชตจากคิว = เห็นแล้ว → รับทราบให้เลย (ไม่ห้ามลิงก์ทำงาน)
+    const id = go.closest('.qrow')?.querySelector('[data-ack]')?.dataset.ack;
+    const s = id && allSessions().find(x => x.id === id);
+    if (s) { ack(s); setTimeout(renderAll, 300); }
+    return;
+  }
+  if (t.closest('#bellbtn')) { toggleBell(); return; }
+  if (t.closest('#themebtn')) { cycleTheme(); return; }
+  const f = t.closest('[data-filter]');
+  if (f) { filter = f.dataset.filter; store.set('ad.filter', filter); renderAll(); return; }
+  const a = t.closest('[data-ack]');
+  if (a) {   // ปุ่มหายหลังรับทราบ → ส่งโฟกัสไปแถวถัดไปในคิว (ไม่หลุดไป <body>)
+    const s = allSessions().find(x => x.id === a.dataset.ack);
+    const next = a.closest('.qrow')?.nextElementSibling?.querySelector('.who')?.dataset.open;
+    if (s) ack(s);
+    renderAll();
+    (next && document.querySelector(`button.who[data-open="${CSS.escape(next)}"]`) || $('queue').querySelector('button') || $('filters').querySelector('button'))?.focus();
+    return;
+  }
+  if (t.closest('[data-toggle-acked]')) { showAcked = !showAcked; renderQueue(); return; }
+  const q = t.closest('[data-quiet]');
+  if (q) { const n = q.dataset.quiet; showQuiet.has(n) ? showQuiet.delete(n) : showQuiet.add(n); renderGrid(); return; }
+  const w = t.closest('[data-wake]');
+  if (w) { wake.add(w.dataset.wake); showQuiet.add(w.dataset.wake); renderGrid(); return; }
+  if (t.closest('[data-close]')) { closeDrawer(); return; }
+  const sb = t.closest('#sumbtn');
+  if (sb) {   // aria-disabled (ไม่ใช่ disabled) → ปุ่มยังถือโฟกัสได้ จึงต้องกันกดซ้ำเอง
+    if (posting || authLost || sb.getAttribute('aria-disabled') === 'true') return;
+    posting = true; renderAI();
+    try {   // header นี้ server บังคับ (กันเว็บอื่นยิงสั่งสรุป)
+      const r = await fetch('/api/summary', { method: 'POST', headers: { 'X-Agent-Dashboard': '1' } });
+      if (r.status === 401) { posting = false; lostAuth(); return; }
+      let body = null;
+      try { body = await r.json(); } catch {}
+      postErr = r.ok ? '' : `สั่งสรุปไม่ได้ (${String(body?.error || `HTTP ${r.status}`).slice(0, 300)})`;
+      if (r.ok && body && typeof body === 'object' && 'running' in body) { loadSummary.drop(); SUMM = body; }
+    } catch (e) { postErr = 'สั่งสรุปไม่ได้ — server ปิดอยู่?'; }
+    posting = false; renderAI(); loadSummary(); return;
+  }
+  if (t.id === 'legendbtn') { const l = $('legend'); l.hidden = !l.hidden; t.setAttribute('aria-expanded', String(!l.hidden)); return; }
+  const o = t.closest('[data-open]');
+  if (o) openDrawer(o.dataset.open);
+});
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && OPEN) closeDrawer();
+  if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches?.('.sess[data-open]')) { ev.preventDefault(); openDrawer(ev.target.dataset.open); }
+});
+
+renderTools(); renderAI(); loadData(); loadSummary();
+timers = [setInterval(loadData, 15000), setInterval(loadSummary, 5000)];
+</script>
+</body>
+</html>

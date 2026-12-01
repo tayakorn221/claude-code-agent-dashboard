@@ -1,0 +1,32 @@
+{
+  "name": "agent-dashboard",
+  "version": "0.8.3",
+  "description": "A pane in every chat that lists the chats waiting for you across all projects (click to open one), plus a button for the local web dashboard. Refreshes every 30 s. UI text is Thai.",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "collectPath": {
+      "type": "string",
+      "title": "Path to collect.py",
+      "description": "Empty = the collect.py shipped with the plugin. Set a full path to use another copy (for example a clone you are editing).",
+      "default": ""
+    },
+    "python": {
+      "type": "string",
+      "title": "Python command",
+      "description": "Command that runs collect.py, such as python or py, or a full path to python.exe.",
+      "default": "python"
+    },
+    "root": {
+      "type": "string",
+      "title": "Projects folder",
+      "description": "Folder that holds your projects. Empty = collect.py's default (AGENT_DASH_ROOT or ~/Documents).",
+      "default": ""
+    },
+    "refreshSeconds": {
+      "type": "number",
+      "title": "Refresh every (seconds)",
+      "description": "Time between scans (minimum 10).",
+      "default": 30
+    }
+  }
+}

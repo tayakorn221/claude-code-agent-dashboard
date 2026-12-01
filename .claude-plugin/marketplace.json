@@ -1,0 +1,13 @@
+{
+  "name": "agent-dashboard",
+  "owner": {
+    "name": "tayakorn221"
+  },
+  "plugins": [
+    {
+      "name": "agent-dashboard",
+      "source": "./mod",
+      "description": "See which Claude Code chats are waiting for you across every project: a queue pane in each chat plus a local web dashboard."
+    }
+  ]
+}
