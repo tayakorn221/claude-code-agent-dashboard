@@ -146,6 +146,32 @@ test('the pane is only the queue: urgent first, then finished turns, never this 
   expect(status.at(-1)).toBe('agent: รอนาย 2 · ทำงาน 1')
 })
 
+test('a chat that finished with nothing pending (settled) stays out of the queue and the count', async ($, on) => {
+  const status: (string | undefined)[] = []
+  const done = { id: 'd5', title: 'งานจบไม่มีอะไรรอ', state: 'waiting', age_sec: 30, reason: 'จบงานแล้ว ไม่มีอะไรรอ', settled: true }
+  const raw = { ...RAW, projects: RAW.projects.map(p => ({ ...p, sessions: [...p.sessions, done] })) }
+  on('command.register', () => ({ value: { command: 'agent-board' } }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('clock.every', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: 1_000 }))
+  on('ui.status', (_, e) => {
+    status.push(e.text)
+    return { value: undefined }
+  })
+  on('session.id', () => ({ value: 'me' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('process.run', COLLECT(JSON.stringify(raw)))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.find({ type: 'Text', text: /^รอนาย/ }))?.text).toBe('รอนาย 2')
+  expect(await ui.find({ type: 'Text', text: /งานจบไม่มีอะไรรอ/ })).toBeFalsy()
+  await ui.unmount()
+  expect(status.at(-1)).toBe('agent: รอนาย 2 · ทำงาน 1')
+})
+
 test('pressing a queued chat opens it in the app, or copies resume for a terminal chat', async ($, on) => {
   const runs: (readonly string[])[] = []
   const copied: string[] = []

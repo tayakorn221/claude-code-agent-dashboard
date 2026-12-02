@@ -263,3 +263,96 @@ class Files(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def wrap(ts: float, ask: str = "", blocked: bool = False, recap: str = "สรุป") -> dict:
+    inp = {"recap": recap}
+    if ask:
+        inp["ask"] = ask
+    if blocked:
+        inp["blocked"] = True
+    d = asst(ts, stop="tool_use")
+    d["message"]["content"] = [{"type": "tool_use", "id": f"w{ts}", "name": "mcp__ccd_turn__wrap_up", "input": inp}]
+    return d
+
+
+def turn(ts: float, text: str, origin: str) -> dict:
+    d = user(ts, text)
+    d["turnOrigin"] = origin
+    return d
+
+
+class TurnVerdict(unittest.TestCase):
+    """คิว "รอนาย" ต้องมีแต่แชตที่ต้องการนายจริง (เจอจริง 2 ธ.ค. 69: กดเข้าไปแล้วไม่มีอะไรให้ทำ)
+    กล่องท้ายเทิร์นของแอป (wrap_up) มี ask = รอนายตัดสิน · ไม่มี = จบแล้ว · เทิร์นที่ระบบปลุกไม่ได้ถามนาย"""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.dir, "s1.jsonl")
+        self.t = time.time() - 600
+
+    def judge(self, rows: list[dict], tail: str = "") -> dict:
+        with open(self.path, "w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        s = collect.parse_session(self.path)
+        end = s["turn_end_ts"]
+        collect.apply_status(s, {"state": "waiting", "since": (end + 0.5) * 1000, "answerTail": tail})
+        return s
+
+    def done(self, rows: list[dict], at: float, text: str = "เสร็จแล้ว") -> list[dict]:
+        return rows + [asst(at, text, stop="end_turn")]
+
+    def test_ask_in_the_closing_box_is_a_question_even_when_the_text_is_not(self):
+        t = self.t
+        s = self.judge(self.done([turn(t, "ทำโลโก้", "human"), wrap(t + 5, ask="เลือกแบบไหน?")], t + 6),
+                       tail="ทำมาให้เลือก 4 แบบ")
+        self.assertEqual((s["state"], s["question"], s["settled"]), ("waiting", True, False))
+        self.assertEqual(s["reason"], "ถาม: เลือกแบบไหน?")
+
+    def test_closing_box_without_ask_means_nothing_waits(self):
+        t = self.t
+        rows = self.done([turn(t, "แก้บั๊ก", "human"), wrap(t + 5)], t + 6)
+        s = self.judge(rows, tail="แก้แล้ว ถ้าจะให้ทำต่อไหม บอกได้เลย")   # "ไหม" กลางบรรทัดไม่ชนะกล่องที่บอกว่าไม่มีอะไรรอ
+        self.assertEqual((s["question"], s["settled"], s["reason"]), (False, True, "จบงานแล้ว ไม่มีอะไรรอ"))
+        s = self.judge(rows, tail="แก้แล้ว จะให้ deploy เลยไหม?")   # แต่ปิดท้ายด้วยคำถามจริง = ยังถามอยู่
+        self.assertEqual((s["question"], s["settled"]), (True, False))
+
+    def test_main_chat_woken_by_a_side_session_report_is_not_waiting_on_me(self):
+        t = self.t
+        rows = [turn(t, "<system-reminder>The session \"lane\" you started reported</system-reminder>", "host_synthetic")]
+        s = self.judge(self.done(rows, t + 5, "รับรายงานแล้ว สายนั้นจะแจ้ง hub ไหม ไม่แน่"), tail="รับรายงานแล้ว สายนั้นจะแจ้ง hub ไหม ไม่แน่")
+        self.assertEqual((s["question"], s["settled"]), (False, True))
+        self.assertIn("แชตย่อยรายงาน", s["reason"])
+        s = self.judge(self.done(rows, t + 5, "รวมงานสายนั้นแล้ว จะให้ merge เลยไหม?"), tail="รวมงานสายนั้นแล้ว จะให้ merge เลยไหม?")
+        self.assertEqual((s["question"], s["settled"]), (True, False))   # จบด้วยคำถามจริง ยังขึ้นคิว
+
+    def test_an_unanswered_ask_survives_later_automatic_turns_until_i_type(self):
+        t = self.t
+        rows = [turn(t, "ทำรายงาน", "human"), wrap(t + 5, ask="push เลยไหม?"), asst(t + 6, "รอ", stop="end_turn"),
+                turn(t + 60, "<task-notification>b1</task-notification>", "task_notification"), wrap(t + 65)]
+        s = self.judge(self.done(rows, t + 66))
+        self.assertEqual((s["question"], s["reason"]), (True, "ถาม: push เลยไหม?"))
+        rows += [asst(t + 66, "ok", stop="end_turn"), turn(t + 120, "push เลย", "human"), wrap(t + 125)]
+        s = self.judge(self.done(rows, t + 126))
+        self.assertEqual((s["question"], s["settled"]), (False, True))
+
+    def test_local_slash_command_after_the_turn_does_not_reset_it(self):
+        t = self.t
+        rows = self.done([turn(t, "แก้บั๊ก", "human"), wrap(t + 5)], t + 6)
+        rows += [turn(t + 30, "<command-name>/agent-board</command-name>", "human"),
+                 user(t + 31, "<local-command-stdout>เปิดแผงแล้ว</local-command-stdout>")]
+        self.assertTrue(self.judge(rows)["settled"])
+
+    def test_old_transcripts_without_these_fields_keep_the_text_heuristic(self):
+        t = self.t
+        s = self.judge(self.done([user(t, "ช่วยดู")], t + 5, "แบบไหนดี?"), tail="แบบไหนดี?")
+        self.assertEqual((s["question"], s["settled"]), (True, False))
+        s = self.judge(self.done([user(t, "ช่วยดู")], t + 5, "เสร็จแล้ว"), tail="เสร็จแล้ว")
+        self.assertEqual((s["question"], s["settled"], s["reason"]), (False, False, "จบเทิร์นแล้ว"))
+
+    def test_blocked_box_without_ask_still_needs_me(self):
+        t = self.t
+        s = self.judge(self.done([turn(t, "เปิด ingest", "human"), wrap(t + 5, blocked=True, recap="ต่อ broker ไม่ได้ เปิด Docker ก่อน")], t + 6))
+        self.assertTrue(s["question"])
+        self.assertEqual(s["reason"], "ติดอยู่ รอนาย: ต่อ broker ไม่ได้ เปิด Docker ก่อน")

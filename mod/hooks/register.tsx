@@ -65,6 +65,7 @@ type RawSession = {
   reason?: string
   resume?: string
   question?: boolean | string
+  settled?: boolean // จบงานแล้วไม่มีอะไรรอ (collect.py judge_turn) — ไม่ใช่รอนาย
   app_id?: string
 }
 type Raw = {
@@ -83,13 +84,14 @@ export const lastLine = (s: string | undefined, max = 140): string => {
   return t.length > max ? `…${t.slice(-max)}` : t
 }
 
-// แปลง JSON ของ collect.py เป็นคิวรอนาย (แชตที่ blocked / จบเทิร์น) · ด่วนก่อน แล้วใหม่ก่อน
+// แปลง JSON ของ collect.py เป็นคิวรอนาย (แชตที่ blocked / จบเทิร์นที่ยังรอนาย) · ด่วนก่อน แล้วใหม่ก่อน
+// จบงานแล้วไม่มีอะไรรอ (settled) ไม่เข้าคิว — ผู้ใช้กดเข้าไปแล้วไม่มีอะไรให้ทำ (2 ธ.ค. 69)
 // เก็บคิวทั้งหมด — ตัดตามที่ว่างตอนวาด (นับรวมยังถูก และบอก "+N" ได้)
 export function toSnapshot(raw: Raw): Snapshot {
   const queue = raw.projects
     .flatMap(p =>
       p.sessions
-        .filter(s => s.state === 'blocked' || s.state === 'waiting')
+        .filter(s => s.state === 'blocked' || (s.state === 'waiting' && !s.settled))
         .map(
           (s): QueueRow => ({
             id: s.id,

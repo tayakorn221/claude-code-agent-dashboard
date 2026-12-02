@@ -211,6 +211,35 @@ def json_lines(blob: bytes):
 
 TURN_ORIGINS_NOT_USER = ("task-notification", "peer")   # ข้อความที่ระบบ/แชตอื่นส่งเข้ามา ไม่ใช่ผู้ใช้พิมพ์
 INTERRUPTED = "[Request interrupted by user"   # "…]" หรือ "… for tool use]"
+# ใครเริ่มเทิร์น (ช่อง turnOrigin ของแอปเดสก์ท็อป · นับจริง 2 ธ.ค. 69): human = นายพิมพ์ · host_synthetic = แอปปลุกเพราะแชตที่
+# เราเปิดรายงานกลับ · peer = อีกแชตส่งข้อความมา · task_notification = งานเบื้องหลังจบ · scheduled = งานตั้งเวลา
+AUTO_ORIGINS = {"host_synthetic": "แชตย่อยรายงาน", "peer": "อีกแชตส่งมา",
+                "task_notification": "งานเบื้องหลังจบ", "scheduled": "งานตั้งเวลา"}
+ORIGIN_OF_KIND = {"human": "human", "task-notification": "task_notification", "peer": "peer"}
+WRAP_UP = "__wrap_up"   # กล่องท้ายเทิร์นของแอป (mcp__ccd_turn__wrap_up): มี ask = รอนายตัดสิน · ไม่มี = ไม่มีอะไรค้าง
+
+
+def turn_origin(d: dict, txt: str) -> str:
+    o = d.get("turnOrigin")
+    if isinstance(o, str) and o:
+        return o
+    kind = d["origin"].get("kind") if isinstance(d.get("origin"), dict) else None
+    if kind:
+        return ORIGIN_OF_KIND.get(kind, kind)
+    return "task_notification" if txt.startswith("<task-notification>") else "human"
+
+
+def wrap_up_input(message) -> dict | None:
+    c = message.get("content") if isinstance(message, dict) else None
+    for b in reversed(c if isinstance(c, list) else []):
+        if isinstance(b, dict) and b.get("type") == "tool_use" and str(b.get("name", "")).endswith(WRAP_UP):
+            return b.get("input") if isinstance(b.get("input"), dict) else {}
+    return None
+
+
+def only_tool_results(message) -> bool:
+    c = message.get("content") if isinstance(message, dict) else None
+    return isinstance(c, list) and bool(c) and all(isinstance(b, dict) and b.get("type") == "tool_result" for b in c)
 
 
 def parse_session(path: str, pcache: dict | None = None) -> dict | None:
@@ -265,6 +294,12 @@ def read_session(path: str, st: os.stat_result, ct: str) -> dict | None:
     tool = None
     turn_end = asst_ts = last_ts = None   # เทียบกับไฟล์สถานะของปลั๊กอิน (apply_status) — จับเทิร์นที่ปลั๊กอินไม่ได้บันทึก
     aborted = False
+    # เทิร์นล่าสุด: ใครเริ่ม · เรียกกล่องท้ายเทิร์นไหม · คำถามที่ยังค้าง (ล้างเมื่อนายพิมพ์เทิร์นใหม่เท่านั้น —
+    # เทิร์นที่ระบบปลุกทีหลังไม่ได้ตอบคำถามแทนนาย) · ข้อความผู้ใช้เป็นแค่ "ผู้สมัคร" จนกว่าโมเดลจะตอบ:
+    # คำสั่งในเครื่อง (/agent-board) ไม่มีเทิร์นตามมา จึงไม่ล้างผลของเทิร์นก่อน
+    origin = pending = None
+    wrapped = wrap_blocked = False
+    ask = recap = ""
     for d in json_lines(tail):
         t = d.get("type")
         last_ts = rec_ts(d) or last_ts
@@ -272,6 +307,16 @@ def read_session(path: str, st: os.stat_result, ct: str) -> dict | None:
             info["title"] = d.get("customTitle")
         elif t == "assistant" and not d.get("isSidechain"):
             m = d.get("message") or {}
+            if pending:
+                origin, pending, wrapped = pending, None, False
+                if origin == "human":
+                    ask, wrap_blocked = "", False
+            w = wrap_up_input(m)
+            if w is not None:
+                wrapped = True
+                ask = str(w.get("ask") or "").strip() or ask
+                wrap_blocked = wrap_blocked or bool(w.get("blocked"))
+                recap = str(w.get("recap") or "").strip()
             txt = msg_text(m).strip()
             if txt:
                 last_asst = txt
@@ -298,6 +343,8 @@ def read_session(path: str, st: os.stat_result, ct: str) -> dict | None:
                 continue
             if d.get("isMeta") or d.get("isCompactSummary"):
                 continue   # เนื้อสกิลที่โหลด · สรุปตอน compact — ไม่ใช่สิ่งที่นายพิมพ์
+            if not only_tool_results(d.get("message")):
+                pending = turn_origin(d, txt)
             kind = (d.get("origin") or {}).get("kind") if isinstance(d.get("origin"), dict) else None
             if txt and d.get("turnOrigin") != "host_synthetic" and kind not in TURN_ORIGINS_NOT_USER:
                 last_user = txt
@@ -317,6 +364,11 @@ def read_session(path: str, st: os.stat_result, ct: str) -> dict | None:
     info["last_tool"] = tool
     info["turn_end_ts"] = turn_end
     info["turn_aborted"] = aborted
+    info["turn_origin"] = origin or "human"
+    info["wrapped"] = wrapped
+    info["ask"] = clip(ask, 200)
+    info["wrap_blocked"] = wrap_blocked
+    info["wrap_recap"] = clip(recap, 200)
     info["asst_ts"] = asst_ts
     info["last_ts"] = last_ts
     return info
@@ -341,6 +393,27 @@ def is_question(tail: str) -> bool:
         return True
     lines = [x.strip() for x in tail.splitlines() if x.strip()]
     return bool(QUESTION_MID_RE.search(" ".join(lines[-2:])[-200:]))
+
+
+def judge_turn(s: dict, tail: str) -> tuple[bool, bool, str]:
+    """เทิร์นที่จบแล้วรอนายจริงไหม → (ต้องตอบ, จบแล้วไม่มีอะไรรอ, เหตุผล)
+    เจอจริง 2 ธ.ค. 69: คิวขึ้น 25 แชต ส่วนใหญ่กดเข้าไปแล้วไม่มีอะไรให้ทำ (งานจบ · แชตหลักรับรายงานจากแชตย่อย)
+    ส่วนคำถามจริงที่อยู่ในกล่องท้ายเทิร์น ตัวจับคำถามจากท้ายข้อความมองไม่เห็นเลย"""
+    if s.get("ask"):
+        return True, False, f"ถาม: {s['ask']}"
+    if s.get("wrap_blocked"):
+        return True, False, "ติดอยู่ รอนาย" + (f": {s['wrap_recap']}" if s.get("wrap_recap") else "")
+    origin = s.get("turn_origin") or "human"
+    if s.get("wrapped") or origin in AUTO_ORIGINS:
+        # กล่องบอกว่าไม่มีอะไรค้าง / ไม่มีใครพิมพ์ → นับเป็นคำถามเฉพาะเมื่อข้อความจบด้วยคำถามจริง ๆ
+        # ("ไหม" กลางบรรทัด เช่น "ถ้าจะให้แก้ไหม บอกได้" ไม่นับ)
+        if QUESTION_RE.search(tail):
+            return True, False, "จบเทิร์นด้วยคำถาม"
+        if s.get("wrapped"):
+            return False, True, "จบงานแล้ว ไม่มีอะไรรอ"
+        return False, True, f"อัปเดตอัตโนมัติ ({AUTO_ORIGINS[origin]}) ไม่ได้ถามนาย"
+    q = is_question(tail)
+    return q, False, "จบเทิร์นด้วยคำถาม" if q else "จบเทิร์นแล้ว"
 
 
 STATUS_KEEP_SEC = 30 * 86400   # ไฟล์สถานะเก่ากว่านี้ลบทิ้ง (แชตละไฟล์ ไม่มีใครลบ → บวมเรื่อย ๆ)
@@ -438,13 +511,10 @@ def apply_status(s: dict, st: dict | None, in_app: bool = False) -> None:
             s["reason"] = "ค้างรอนายเกิน 24 ชม. (แชตอาจปิดไปแล้ว)"
     elif state == "waiting":
         tail = (st.get("answerTail") or "").strip()
-        s["question"] = is_question(tail)
         if st.get("aborted"):
-            s["reason"] = "นายหยุดกลางเทิร์น"
-        elif s["question"]:
-            s["reason"] = "จบเทิร์นด้วยคำถาม"
+            s["question"], s["settled"], s["reason"] = False, False, "นายหยุดกลางเทิร์น"
         else:
-            s["reason"] = "จบเทิร์นแล้ว"
+            s["question"], s["settled"], s["reason"] = judge_turn(s, tail)
         s["state"] = "waiting" if age < WAITING_MAX_SEC else "idle"
         if tail and not s.get("last_assistant"):
             s["last_assistant"] = clip(tail, 500)
