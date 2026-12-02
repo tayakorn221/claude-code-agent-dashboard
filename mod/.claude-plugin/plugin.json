@@ -1,6 +1,6 @@
 {
   "name": "agent-dashboard",
-  "version": "0.8.6",
+  "version": "0.8.7",
   "description": "Records each chat's real state for a local web dashboard (/agent-web) of every project. The queue pane of chats waiting for you (/agent-board) opens on its own only if you set the pane option. UI text is Thai.",
   "license": "MIT",
   "types": "./types/index.d.ts",

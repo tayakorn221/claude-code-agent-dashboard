@@ -77,22 +77,26 @@ h1 { font-size: 21px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
 .queue.urgent { border-color: var(--bad); }
 .queue h2 { font-size: 14px; margin: 0; padding: 10px 16px 4px; font-weight: 600; display: flex; gap: 10px; align-items: baseline; }
 .queue h2 .u { color: var(--bad); } .queue h2 .p { color: var(--warn); font-weight: 500; font-size: 13px; }
-.qrow.plain { padding: 6px 16px; }
-.qrow.plain .ask { -webkit-line-clamp: 1; color: var(--muted); font-size: 12.5px; }
-.qrow { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 16px; border-top: 1px solid var(--line); align-items: start; }
+/* แถวคิว = ป้ายกดทั้งแถว: ชื่อแชต + คำถาม (ถ้ามี) · กดแล้วเปิดแชตในแอปและรับทราบให้เอง → แถวถัดไปเลื่อนขึ้นมาที่เดิม */
+.qrow { display: flex; align-items: center; border-top: 1px solid var(--line); }
 .qrow:first-of-type { border-top: 0; }
-.qrow .who { font-weight: 500; font-size: 15px; color: var(--ink); text-align: left; white-space: normal; padding: 0; border: 0; background: none; }
-.qrow .who:hover { color: var(--accent); }
-.qrow.acked .who, .qrow.acked .ask, .qrow.acked .why { color: var(--muted); }
-.qrow .who small { color: var(--muted); font-weight: 400; }
-.qrow .ask { grid-column: 2 / 3; font-size: 13.5px; color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.qrow .why { grid-column: 2 / 3; font-size: 12.5px; color: var(--muted); }
-.qrow .why.bad { color: var(--bad); font-weight: 500; }
-.qrow .why.q { font-size: 14px; color: var(--ink); font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }   /* คำถามที่รอนาย — บรรทัดที่ต้องเห็นก่อน */
-.qrow .ask.sub { -webkit-line-clamp: 1; color: var(--muted); font-size: 12.5px; }
-.qrow .acts { grid-row: 1 / 3; grid-column: 3; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.qmain { flex: 1; min-width: 0; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 3px 10px; align-items: center;
+  padding: 10px 6px 10px 16px; color: var(--ink); text-decoration: none; text-align: left; font: inherit; font-size: 15px;
+  background: none; border: 0; border-radius: 0; cursor: pointer; }
+.qmain:hover { background: var(--accent-soft); color: var(--ink); }
+.qmain:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.qmain .qt { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qmain:hover .qt { color: var(--accent); }
+.qmain .qm { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.qmain .qm::after { content: " ›"; color: var(--faint); font-size: 15px; }
+.qmain .qq { grid-column: 2 / 4; font-size: 14px; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.qmain .qq.bad { color: var(--bad); }
+.qrow.plain .qmain { padding-top: 7px; padding-bottom: 7px; }
+.qrow.plain .qt { font-weight: 400; }
+.qrow .qack { flex: none; margin: 0 14px 0 4px; font-size: 12px; padding: 2px 10px; color: var(--muted); }
+.qrow .qnote { padding: 9px 16px; font-size: 12.5px; color: var(--muted); }
+.qrow.acked .qt, .qrow.acked .qq, .qrow.settled .qt { color: var(--muted); }
 .qfoot { padding: 6px 16px 10px; font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); }
-.qrow.settled .who, .qrow.settled .ask { color: var(--muted); }
 
 /* ---------- ลิมิตแพ็กเกจ ---------- */
 /* flex ไม่ใช่ grid auto-fit: ท้ายการ์ดที่กินเต็มแถวทำให้คอลัมน์ว่างไม่ยุบ → สองหน้าต่างกินแค่ 2/3 ของจอกว้าง */
@@ -207,10 +211,12 @@ h1 { font-size: 21px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
 @media (max-width: 640px) {
   .sess { grid-template-columns: 12px minmax(0, 1fr) 48px; }
   .sess .sp, .sess .gw { display: none; }
-  .qrow { grid-template-columns: 14px minmax(0, 1fr); }
-  .qrow, .qrow.plain { padding: 7px 12px; gap: 2px 8px; }
-  .qrow .acts { grid-row: auto; grid-column: 2; gap: 5px; }
-  .qrow .acts button, .qrow .acts a.btn { font-size: 12px; padding: 1px 9px; }
+  .qmain { grid-template-columns: 12px minmax(0, 1fr); gap: 2px 8px; padding: 9px 4px 9px 12px; }
+  .qmain .qm { grid-column: 2; grid-row: 3; }   /* จอแคบ: ชื่อ → คำถาม → โปรเจกต์ */
+  .qmain .qq { grid-column: 2; grid-row: 2; }
+  .qmain .qt { white-space: normal; }
+  .qrow.plain .qmain { padding-top: 6px; padding-bottom: 6px; }
+  .qrow .qack { margin-right: 10px; padding: 1px 8px; }
   .ai { grid-template-columns: 1fr; } .ai .side { grid-row: auto; grid-column: 1; align-items: start; flex-direction: row; }
 }
 </style>
@@ -438,32 +444,55 @@ function renderQueue() {
   const nu = fresh.filter(isUrgent).length, np = fresh.length - nu;
   q.classList.toggle('urgent', nu > 0);
   let h = nu || np ? `<h2>${nu ? `<span class="u">รอนายตอบ/อนุญาต ${nu}</span>` : ''}${np ? `<span class="p">จบเทิร์น รอคำสั่งถัดไป ${np}</span>` : ''}</h2>` : '';
-  if (rows.length && !show.length) h += `<div class="qrow"><span></span><div class="why">ไม่มีเรื่องใหม่ — รับทราบไว้แล้ว ${acked} เรื่อง</div></div>`;
+  if (rows.length && !show.length) h += `<div class="qrow"><div class="qnote">ไม่มีเรื่องใหม่ — รับทราบไว้แล้ว ${acked} เรื่อง</div></div>`;
   for (const s of show) {
     const done = acks[s.id] === ackSig(s);
-    const why = s.state === 'blocked' ? `<div class="why bad">${esc(s.reason || 'รอนาย')}</div>`
-      : `<div class="why q">${esc(s.reason || 'จบเทิร์นแล้ว')}</div>`;
-    const plain = !isUrgent(s);
-    const lead = !plain && s.state === 'waiting';   // ต้องตอบ: คำถามขึ้นก่อน ท้ายคำตอบเป็นบรรทัดรอง
-    h += `<div class="qrow${plain ? ' plain' : ''}${done ? ' acked' : ''}"><span class="dot ${esc(s.state)}" style="margin-top:8px"></span>
-      <button type="button" class="who" data-open="${esc(s.id)}" title="ดูรายละเอียด">${esc(title(s))} <small>· ${esc(s.project)} · ${plain ? 'จบเทิร์น' : 'รอมา'} ${ago(sAge(s))}</small></button>
-      <div class="acts">${openBtn(s)}${done ? '' :`<button type="button" data-ack="${esc(s.id)}" title="ซ่อนจนกว่าแชตนี้จะขยับ" aria-label="${esc(forChat('รับทราบ', s))}">รับทราบ</button>`}</div>
-      ${lead ? why : ''}${s.state === 'waiting' && s.last_assistant ? `<div class="ask${lead ? ' sub' : ''}">${esc(tail(s.last_assistant, 220))}</div>` : ''}${plain || lead ? '' : why}</div>`;
+    h += qrow(s, { cls: `${isUrgent(s) ? '' : 'plain'}${done ? ' acked' : ''}`, q: qText(s), ackBtn: !done });
   }
-  if (!rows.length) h += `<div class="qrow"><span></span><div class="why">ไม่มีแชตรอนาย</div></div>`;
+  if (!rows.length) h += `<div class="qrow"><div class="qnote">ไม่มีแชตรอนาย</div></div>`;
   if (acked) h += `<div class="qfoot">รับทราบแล้ว ${acked} เรื่อง (ซ่อนจนกว่าแชตจะขยับ) · <button class="link" type="button" data-toggle-acked>${showAcked ? 'ซ่อน' : 'แสดง'}</button></div>`;
   if (settled.length) {
     h += `<div class="qfoot">จบงานแล้ว ไม่มีอะไรรอ ${settled.length} แชต (ไม่นับในคิว) · <button class="link" type="button" data-toggle-settled aria-expanded="${showSettled}">${showSettled ? 'ซ่อน' : 'แสดง'}</button></div>`;
-    if (showSettled) for (const s of settled) h += `<div class="qrow plain settled"><span class="dot settled" style="margin-top:8px"></span>
-      <button type="button" class="who" data-open="${esc(s.id)}" title="ดูรายละเอียด">${esc(title(s))} <small>· ${esc(s.project)} · ${esc(s.reason || 'จบงานแล้ว')} · ${ago(sAge(s))}</small></button>
-      <div class="acts">${openBtn(s)}</div>${s.last_assistant ? `<div class="ask">${esc(tail(s.last_assistant, 220))}</div>` : ''}</div>`;
+    if (showSettled) for (const s of settled) h += qrow(s, { cls: 'plain settled', dot: 'settled' });
   }
   keepFocus(() => { q.innerHTML = h; });
+}
+// แถวคิวเหลือแค่ชื่อแชต + คำถาม — ท้ายคำตอบยาว ๆ ตัดออก (ผู้ใช้กดเข้าไปอ่านในแชตเองอยู่แล้ว · รายละเอียดยังเปิดได้จากการ์ดโปรเจกต์)
+// แชตในแอป: ทั้งแถวเป็นลิงก์เปิดแชต (กดแล้วรับทราบให้เอง) · แชตนอกแอป: เปิดลิ้นชักที่มีปุ่มคัดลอก resume
+function qrow(s, { cls = '', dot = s.state, q = '', ackBtn = false } = {}) {
+  const inner = `<span class="dot ${esc(dot)}"></span><span class="qt">${esc(title(s))}</span>`
+    + `<span class="qm">${esc(s.project)} · ${ago(sAge(s))}</span>`
+    + (q ? `<span class="qq${s.state === 'blocked' || s.wrap_blocked ? ' bad' : ''}">${esc(q)}</span>` : '');
+  const label = esc(forChat(s.app_id ? 'เปิดแชต' : 'ดูรายละเอียด', s) + (q ? ` — ${q}` : ''));
+  const main = s.app_id
+    ? `<a class="qmain" href="${esc(appUrl(s))}" data-q="${esc(s.id)}" aria-label="${label}" title="เปิดแชตนี้ในแอป Claude">${inner}</a>`
+    : `<button type="button" class="qmain" data-open="${esc(s.id)}" data-q="${esc(s.id)}" aria-label="${label}" title="แชตนอกแอป — ดูรายละเอียดและคัดลอกคำสั่ง resume">${inner}</button>`;
+  const ackHtml = ackBtn ? `<button type="button" class="qack" data-ack="${esc(s.id)}" title="ซ่อนจนกว่าแชตนี้จะขยับ" aria-label="${esc(forChat('รับทราบ', s))}">รับทราบ</button>` : '';
+  return `<div class="qrow ${cls}">${main}${ackHtml}</div>`;
+}
+// คำถามที่รอนาย: ขออนุญาต/ติดอยู่ = เหตุผล · กล่องท้ายเทิร์นมีคำถาม = ข้อความในกล่อง
+// ไม่มีกล่องแต่จบด้วยคำถาม = ประโยคคำถามใน 3 บรรทัดท้ายของคำตอบ (ตัดถึงเครื่องหมายคำถามตัวสุดท้าย)
+const Q_MARK = /[?？](?=[\s"'”)\]]|$)|(ไหม|มั้ย|หรือเปล่า|หรือไม่|เอาแบบไหน)(?=[\s"'”)\],.!…]|$)/g;
+function qText(s) {
+  if (s.state === 'blocked') return s.reason || 'รอนาย';
+  if (s.state !== 'waiting' || !s.question) return '';
+  if (s.ask) return s.ask;
+  if (s.wrap_blocked) return s.reason || 'ติดอยู่ รอนาย';   // "ติดอยู่ รอนาย: <สรุปท้ายเทิร์น>" — ท้ายคำตอบมักเป็นคำสั่ง/path ยาว
+  const lines = String(s.last_assistant ?? '').split('\n')
+    .map(x => x.replace(/^[-*#>\s]+|^\d+\.\s+/g, '').replace(/\*\*|`/g, '').trim()).filter(Boolean);
+  for (const line of lines.slice(-3).reverse()) {
+    let end = -1;
+    for (const m of line.matchAll(Q_MARK)) end = m.index + m[0].length;
+    if (end < 0) continue;
+    const t = line.slice(0, end);
+    return t.length > 160 ? '…' + t.slice(-160) : t;
+  }
+  return tail(s.last_assistant, 160);
 }
 
 // วาดใหม่ด้วย innerHTML (ทุก 15 วิ) ทำโฟกัสหลุดไป <body> → จำตัวที่โฟกัสด้วยตัวเลือกที่หาเจอซ้ำได้ แล้วคืนโฟกัส
 // ตัวเลือกขึ้นต้นด้วยกล่องที่ไม่ถูกวาดทับ (คิว/การ์ด/ลิ้นชัก …) — ปุ่มเดียวกันมีทั้งในคิวและในลิ้นชัก ต้องหาในกล่องเดิม
-const FOCUS_KEYS = ['data-open', 'data-ack', 'data-filter', 'data-quiet', 'data-wake', 'data-resume', 'data-toggle-acked', 'data-toggle-settled', 'data-close', 'href', 'id'];
+const FOCUS_KEYS = ['data-q', 'data-open','data-ack', 'data-filter', 'data-quiet', 'data-wake', 'data-resume', 'data-toggle-acked', 'data-toggle-settled', 'data-close', 'href', 'id'];
 const FOCUS_SCOPES = ['#drawerwrap', '#queue', '#grid', '#sleepers', '#filters', '#ai', 'header'];
 function focusSel(el) {
   if (!el || el === document.body || !el.getAttribute) return null;
@@ -933,9 +962,9 @@ document.addEventListener('click', async ev => {
     setTimeout(() => { r.textContent = 'คัดลอก resume'; }, 1800);
     return;
   }
-  const go = t.closest('a.btn');
-  if (go) {   // เปิดแชตจากคิว = เห็นแล้ว → รับทราบให้เลย (ไม่ห้ามลิงก์ทำงาน)
-    const id = go.closest('.qrow')?.querySelector('[data-ack]')?.dataset.ack;
+  const go = t.closest('a.btn, a.qmain');
+  if (go) {   // เปิดแชตจากคิว = เห็นแล้ว → รับทราบให้เลย (ไม่ห้ามลิงก์ทำงาน) · แถวถัดไปเลื่อนขึ้นมาที่เดิม
+    const id = go.dataset.q || go.closest('.qrow')?.querySelector('[data-ack]')?.dataset.ack;
     const s = id && allSessions().find(x => x.id === id);
     if (s) { ack(s); setTimeout(renderAll, 300); }
     return;
@@ -947,10 +976,10 @@ document.addEventListener('click', async ev => {
   const a = t.closest('[data-ack]');
   if (a) {   // ปุ่มหายหลังรับทราบ → ส่งโฟกัสไปแถวถัดไปในคิว (ไม่หลุดไป <body>)
     const s = allSessions().find(x => x.id === a.dataset.ack);
-    const next = a.closest('.qrow')?.nextElementSibling?.querySelector('.who')?.dataset.open;
+    const next = a.closest('.qrow')?.nextElementSibling?.querySelector('.qmain')?.dataset.q;
     if (s) ack(s);
     renderAll();
-    (next && document.querySelector(`button.who[data-open="${CSS.escape(next)}"]`) || $('queue').querySelector('button') || $('filters').querySelector('button'))?.focus();
+    (next && $('queue').querySelector(`.qmain[data-q="${CSS.escape(next)}"]`) || $('queue').querySelector('.qmain, button') || $('filters').querySelector('button'))?.focus();
     return;
   }
   if (t.closest('[data-toggle-acked]')) { showAcked = !showAcked; renderQueue(); return; }
