@@ -25,6 +25,8 @@ When you run many Claude Code chats at once, the hard part is not the work. It i
 **A local web dashboard** at http://127.0.0.1:8765, opened with `/agent-web` (the link carries a private token, see Privacy)
 - Every project with its chats: state, a 1-hour activity sparkline, the context-window bar, token burn, subagents still running, and work left running in the background.
 - Plan usage at the top: how much of the 5-hour and weekly limits is used (account-wide, from the last API response a chat saw), when each window resets, whether you are on pace, and the tokens your chats on this machine used in the same window, split into input, cache writes, cache reads and output, and by model.
+- Which chats used this week's quota: a fold-out list under the usage card ranks the top 12 chats on this machine ([screenshot](docs/dashboard-quota.png)). Each chat's share is weighted by API price per model rather than raw tokens, because cache reads are most of the tokens but cost far less. Subagents count toward their parent chat, and a chat that reloaded its whole context many times is flagged. Click a name to open the chat.
+- How much of the account's weekly percent came from this machine: the dashboard compares the weekly percent the desktop app records with what this machine spent between readings, fits a percent-per-dollar rate (Fable separately), and shows the rest as "elsewhere" (other computers, the web, the phone). It reads nothing from other machines.
 - Project notes from `.claude/worklog.md` and `.hub/board.md`, if your projects keep them.
 - An optional AI summary of all projects. It runs `claude -p --model sonnet` only when you press the button, unless you start the server with `open_web.py --auto`.
 - Browser notifications with a short beep when a chat joins the queue. Light, dark and auto themes. Works on a phone-width window.
@@ -80,7 +82,7 @@ desktop app session index ────────────────┘   
                  side pane (every 30 s) ◀─┴─▶ mod/server.py ──▶ web page (polls /api/data)
 ```
 
-The plugin also saves the plan's rate-limit reading (`session.measure`) to `~/.claude/agent-status/_limits.json`. The server counts tokens per window from the transcripts in a background thread: the first pass reads the last 8 days and can take a minute on a busy machine, later passes read only what was added.
+The plugin also saves the plan's rate-limit reading (`session.measure`) to `~/.claude/agent-status/_limits.json`. The server counts tokens per window from the transcripts in a background thread: the first pass reads the last 8 days and can take a minute on a busy machine, later passes read only what was added. Each new percent reading is appended to `~/.claude/agent-dashboard/limits-history.jsonl`; together with the history the desktop app keeps in `%LOCALAPPDATA%\Claude-Data\*\plan-usage-history.json`, it gives the intervals used to estimate this machine's share.
 
 | State | Meaning |
 |---|---|
@@ -116,6 +118,7 @@ python scripts/demo.py        # http://127.0.0.1:8766, made-up projects and chat
 - It depends on undocumented internals that can change with any Claude Code update: the transcript record format, the desktop app's session index and its `claude://code/continue` link, and the plugin API.
 - Background work is detected from transcript records. A command left running after the app closes leaves no "finished" record, so time limits apply: agents count for at most 6 hours (30 minutes without activity), commands for 2 hours. Server detection uses a pattern list in `mod/collect.py` (`SERVER_RE`).
 - Usage percentages come from the last chat that got an API response. With no chat active, the page keeps the last reading and says when it was taken; after a window resets the percent stays empty until the next response. Token counts cover this machine only, not chats on other computers or claude.ai.
+- This machine's share of the weekly percent is an estimate. It needs at least 3 intervals in which this machine spent $20 or more (API prices); until then the chat list falls back to each chat's share of this machine's spend times the account percent. Use elsewhere at the same time skews it, so the card shows how many intervals it used and the average error.
 - Tested on one Windows 11 machine.
 
 ## Development
@@ -135,4 +138,4 @@ MIT. Not affiliated with or endorsed by Anthropic.
 
 ### ภาษาไทย (สั้น ๆ)
 
-แดชบอร์ดบอกว่าแชต Claude Code ตัวไหนในทุกโปรเจกต์กำลังรอเรา: แผงข้างแชตโชว์เฉพาะคิวที่รอ (กดชื่อแล้วแอปสลับไปแชตนั้น) และหน้าเว็บในเครื่องที่ 127.0.0.1:8765 โชว์ภาพรวมทั้งหมด พร้อมการใช้แพ็กเกจรอบ 5 ชั่วโมง/สัปดาห์และโทเค็นที่ใช้ (เปิดด้วย `/agent-web` — ลิงก์มีรหัสกันบัญชี Windows อื่นในเครื่องเดียวกัน) อ่านแค่ไฟล์ในเครื่อง ไม่ส่งข้อมูลออก ติดตั้งด้วยสองคำสั่ง `/plugin` ข้างบน · ลองดูหน้าตาด้วยข้อมูลสมมติ: `python scripts/demo.py`
+แดชบอร์ดบอกว่าแชต Claude Code ตัวไหนในทุกโปรเจกต์กำลังรอเรา: แผงข้างแชตโชว์เฉพาะคิวที่รอ (กดชื่อแล้วแอปสลับไปแชตนั้น) และหน้าเว็บในเครื่องที่ 127.0.0.1:8765 โชว์ภาพรวมทั้งหมด พร้อมการใช้แพ็กเกจรอบ 5 ชั่วโมง/สัปดาห์ โทเค็นที่ใช้ แชตไหนกินโควตาสัปดาห์นี้ และเครื่องนี้ใช้ไปกี่ % ของทั้งบัญชี (เปิดด้วย `/agent-web` — ลิงก์มีรหัสกันบัญชี Windows อื่นในเครื่องเดียวกัน) อ่านแค่ไฟล์ในเครื่อง ไม่ส่งข้อมูลออก ติดตั้งด้วยสองคำสั่ง `/plugin` ข้างบน · ลองดูหน้าตาด้วยข้อมูลสมมติ: `python scripts/demo.py`

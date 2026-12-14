@@ -111,11 +111,34 @@ def limits() -> dict:
                 "tokens": {"input": i, "cache_write": cw, "cache_read": cr, "output": o, "total": total,
                            "by_model": [[m, round(total * share)] for m, share in models]}}
 
+    week = window("seven_day", "สัปดาห์ · ทุกโมเดล", 7 * 86400, 63, 2 * 86400 + 5 * 3600,
+                  (610_000, 24_800_000, 298_000_000, 3_900_000), [("opus", 0.74), ("sonnet", 0.23), ("haiku", 0.03)])
+    # Which chats used this week's quota + this machine's share of the account percent (same shape as mod/limits.py)
+    mine = 51.4
+    week["calib"] = {"n": 18, "err": 0.14, "full_usd": 2800, "fable_x": 2.8, "fable_measured": True,
+                     "mine": mine, "elsewhere": round(63 - mine, 1), "tok_per_usd": 227_000}
+
+    def row(sid: str, proj: str, title: str, share: float, turns: int, models: list, subs: int = 0,
+            sub_share: float = 0.0, cold: int = 0) -> dict:
+        return {"id": sid, "project": proj, "title": title, "share": share, "usd": round(share * 1439, 2),
+                "sub_share": sub_share, "subagents": subs, "tokens": round(share * 327_000_000), "turns": turns,
+                "cold": cold, "ctx": 0, "models": models, "quota": round(share * mine, 1)}
+
+    rows = [
+        row("b2c3d4e5", "shop-web", "Product page: image gallery + zoom", 0.31, 212, [["opus", 0.86], ["sonnet", 0.14]],
+            subs=2, sub_share=0.18, cold=2),
+        row("f6a7b8c9", "mobile-app", "Push notifications for order status", 0.22, 140, [["fable", 0.7], ["opus", 0.3]], cold=4),
+        row("a1b2c3d4", "shop-web", "Checkout: add PromptPay QR payment", 0.17, 96, [["opus", 1.0]]),
+        row("d4e5f6a7", "data-pipeline", "Nightly import: retry failed batches", 0.12, 77, [["sonnet", 0.62], ["opus", 0.38]],
+            subs=1, sub_share=0.31),
+        row("e5f6a7b8", "data-pipeline", "Dashboard: monthly revenue chart", 0.08, 58, [["opus", 1.0]]),
+        row("c3d4e5f6", "shop-web", "Fix flaky cart test", 0.05, 31, [["sonnet", 1.0]]),
+    ]
+    week["chats"] = {"rows": rows, "usd": 1439, "count": 9, "rest_share": round(1 - sum(r["share"] for r in rows), 2)}
     return {"windows": [
         window("five_hour", "5 ชั่วโมง", 5 * 3600, 41, 2 * 3600 + 20 * 60,
                (48_000, 1_900_000, 21_400_000, 310_000), [("opus", 0.81), ("sonnet", 0.17), ("haiku", 0.02)]),
-        window("seven_day", "สัปดาห์ · ทุกโมเดล", 7 * 86400, 63, 2 * 86400 + 5 * 3600,
-               (610_000, 24_800_000, 298_000_000, 3_900_000), [("opus", 0.74), ("sonnet", 0.23), ("haiku", 0.03)]),
+        week,
     ], "read_at": now - 90, "counted": True, "count_seconds": 1.2}
 
 def summary() -> dict:

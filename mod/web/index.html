@@ -115,6 +115,21 @@ h1 { font-size: 21px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
 .lim .ln b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
 .lim .ln .bad { color: var(--bad); font-weight: 500; }
 .limfoot { flex-basis: 100%; font-size: 11.5px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 5px; }
+/* แชตไหนกินโควตา — พับไว้ บรรทัดสรุปบอกอันดับ 1 · แถบ = สัดส่วนเทียบแชตอันดับ 1 */
+.chats { flex-basis: 100%; border-top: 1px solid var(--line); padding-top: 6px; }
+.chats > summary { cursor: pointer; font-size: 13px; padding: 4px 0; min-height: 24px; }
+.chats > summary b { font-weight: 600; }
+.chats ol { list-style: none; margin: 6px 0 2px; padding: 0; display: grid; gap: 7px; }
+.chats li { min-width: 0; }
+.chats .ct { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.chats .ct .nm { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.chats .ct .nm a { color: inherit; }
+.chats .ct .sh { font: 600 13px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chats .cbar { height: 4px; border-radius: 2px; background: var(--line); margin: 2px 0 1px; }
+.chats .cbar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.chats .cm { font-size: 12px; color: var(--muted); }
+.chats .cm .hot { color: var(--warn); font-weight: 500; }
+.chats .cnote { font-size: 11.5px; color: var(--muted); margin: 4px 0 2px; }
 
 /* ---------- AI สรุป ---------- */
 .ai { padding: 12px 16px; margin-bottom: 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; }
@@ -530,8 +545,48 @@ function renderLimits() {
     ? `% เป็นของทั้งบัญชี จากคำตอบล่าสุดของแชตไหนก็ได้ ${sg(`(อ่านเมื่อ ${ago(now - num(L.read_at))}ก่อน)`)}`
     : 'ยังไม่มีค่า % — ปลั๊กอินจะได้ค่าหลังแชตไหนสักแชตตอบครั้งถัดไป', 'โทเค็นนับเฉพาะเครื่องนี้', 'ขีดบนแถบ = เวลาที่ผ่านไปของรอบ',
     L.error && `<span class="err">นับโทเค็นไม่ได้: ${esc(L.error)}</span>`])}</div>`;
+  const full = html + chatsHtml(L);
   box.hidden = false;
-  if (html !== lastLim) { lastLim = html; box.innerHTML = html; }
+  if (full !== lastLim) {
+    lastLim = full;
+    const wasOpen = box.querySelector('details.chats')?.open;
+    keepFocus(() => { box.innerHTML = full; });
+    const det = box.querySelector('details.chats');
+    if (wasOpen && det) det.open = true;
+  }
+}
+// แชตไหนกินโควตาสัปดาห์นี้ · สัดส่วนถ่วงด้วยราคาโมเดล (Fable แพงกว่า Sonnet 4 เท่า) ไม่ใช่โทเค็นดิบ
+function chatsHtml(L) {
+  const w = L.windows.find(x => x.kind === 'seven_day'), c = w?.chats;
+  if (!c || !c.rows?.length) return '';
+  // มีตัวคูณที่วัดได้ (w.calib) → ใช้ % โควตาที่คำนวณรายแชต (r.quota) · ไม่มี → สัดส่วน × % ทั้งบัญชี
+  const pct = w.percent == null ? null : num(w.percent);
+  const q = r => r.quota != null ? num(r.quota) : pct == null ? null : num(r.share) * pct;
+  // ตัวเลขหลัก + แถบ = % โควตาเมื่อวัดตัวคูณได้ · ไม่ได้ = สัดส่วนการใช้เครื่องนี้
+  const big = r => c.rows[0].quota != null ? num(r.quota) / 100 : num(r.share), top = big(c.rows[0]) || 1;
+  const ids = {}; for (const s of allSessions()) if (s.app_id) ids[s.id] = s.app_id;
+  const fam = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
+  const p1 = x => (num(x) * 100).toFixed(1) + '%';
+  const li = r => {
+    const quota = r.quota != null ? `${p1(r.share)} ของการใช้เครื่องนี้ (เทียบราคา API)` : q(r) == null ? '' : `≈ ${q(r).toFixed(1)}% ของโควตาสัปดาห์`;
+    const m = (r.models || [])[0];
+    const model = m ? `ใช้ ${fam[m[0]] || esc(m[0])} ${Math.round(num(m[1]) * 100)}% ของแชตนี้` : '';
+    const sub = num(r.subagents) ? `subagent (แชตย่อย) ${r.subagents} ตัว กิน ${Math.round(num(r.sub_share) * 100)}% ของแชตนี้` : '';
+    const meta = segs([esc(r.project), quota, (m && m[0] === 'fable' && num(m[1]) > .5) ? `<span class="hot">${model}</span>` : model,
+      num(r.sub_share) > .5 ? `<span class="hot">${sub}</span>` : sub, `${int(r.turns).toLocaleString()} คำตอบ`,
+      num(r.cold) >= 3 ? `<span class="hot">โหลด context ใหม่ทั้งก้อน ${r.cold} ครั้ง</span>` : '']);
+    const name = ids[r.id] ? `<a href="${esc(`claude://code/continue?session=${encodeURIComponent(ids[r.id])}`)}" title="เปิดแชตนี้ในแอป Claude">${esc(r.title)}</a>` : esc(r.title);
+    return `<li><div class="ct"><span class="nm">${name}</span><span class="sh">${p1(big(r))}</span></div>
+      <div class="cbar" aria-hidden="true"><i style="width:${(big(r) / top * 100).toFixed(1)}%"></i></div><div class="cm">${meta}</div></li>`;
+  };
+  const r0 = c.rows[0];
+  const head = q(r0) == null ? `${p1(r0.share)} ของการใช้เครื่องนี้` : `≈ ${q(r0).toFixed(1)}% ของโควตาสัปดาห์`;
+  return `<details class="chats"><summary>แชตไหนกินโควตาสัปดาห์นี้ · อันดับ 1 <b>${esc(r0.title)}</b> ${head}</summary>
+    <div class="cnote">${segs([c.rows[0].quota != null
+      ? 'ตัวเลขขวา = ≈ % ของโควตาสัปดาห์ที่แชตนั้นกิน (รวม subagent) คิดจากตัวคูณที่วัดได้ ซึ่ง Fable หนักกว่าโมเดลอื่น'
+      : 'ตัวเลขขวา = % ของการใช้สัปดาห์นี้บนเครื่องนี้ ถ่วงด้วยราคาโมเดล รวม subagent · "≈ % ของโควตา" = สัดส่วน × % ทั้งบัญชี (ยังวัดตัวคูณไม่ได้)', '"โหลด context ใหม่ทั้งก้อน" = คำตอบที่เขียนแคช ≥ 100k โทเค็น (พักเกิน 1 ชม. แล้วกลับมา · compact · เปลี่ยนโมเดล)'])}</div>
+    <ol>${c.rows.map(li).join('')}</ol>
+    <div class="cnote">ทั้งหมด ${int(c.count)} แชตบนเครื่องนี้${num(c.rest_share) > 0 ? ` · แชตที่ไม่ได้แสดงรวม ${p1(c.rest_share)} ของการใช้` : ''}</div></details>`;
 }
 function limHtml(w, L, now) {
   const span = num(w.span), reset = w.resets_at == null ? null : num(w.resets_at);
@@ -553,11 +608,17 @@ function limHtml(w, L, now) {
       + segs([`โทเค็นเครื่องนี้ <b>${tok(t.total)}</b>`, `ตอบ ${tok(t.output)}`, `เขียนแคช ${tok(t.cache_write)}`, `อ่านแคช ${tok(t.cache_read)}`]) + '</div>'
       + (Array.isArray(t.by_model) && t.by_model.length ? `<div class="ln">${segs(t.by_model.slice(0, 4).map(([n, v]) => `${esc(n)} ${tok(v)}`))}</div>` : '')
     : span && !L.counted ? '<div class="ln">กำลังนับโทเค็นรอบแรก (ราว 1 นาที)…</div>' : '';
+  const cb = w.calib;
+  const mLn = !cb ? '' : `<div class="ln">${segs([
+      `เครื่องนี้ใช้ <b>≈ ${num(cb.mine).toFixed(1)}%</b>` + (cb.elsewhere == null ? '' : ` จาก ${pct}% · ที่อื่น (เครื่องอื่น/เว็บ/มือถือ) ≈ ${num(cb.elsewhere).toFixed(1)}%`),
+      `โควตาเต็มสัปดาห์ ≈ $${int(cb.full_usd).toLocaleString()} เทียบราคา API ถ้าใช้แต่ Opus/Sonnet (≈ ${tok(num(cb.full_usd) * num(cb.tok_per_usd))} โทเค็นที่สัดส่วนแบบเครื่องนี้)`,
+      cb.fable_measured ? `Fable กินโควตาต่อดอลลาร์หนักกว่า ${num(cb.fable_x)} เท่า` : '',
+      `<span title="เทียบค่า % ที่แอปจดไว้กับยอดใช้ของเครื่องนี้ ${int(cb.n)} ช่วง · คลาดเฉลี่ย ${Math.round(num(cb.err) * 100)}%">วัดจาก ${int(cb.n)} ช่วง คลาด ±${Math.round(num(cb.err) * 100)}%</span>`])}</div>`;
   const valtext = pct == null ? 'ยังไม่มีค่า' : `ใช้ไป ${pct}%` + (el != null ? ` · เวลาผ่านไป ${Math.round(el * 100)}%` : '');
   return `<div class="lim"><h2>${esc(w.label || w.kind)}<span class="pct ${lvl}">${pct == null ? '—' : pct + '%'}</span></h2>
     <div class="lbar ${lvl}" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct ?? 0}" aria-valuetext="${esc(valtext)}" aria-label="${esc(w.label || w.kind)}">`
     + `<i style="width:${Math.min(100, pct ?? 0)}%"></i>${el != null ? `<span class="now" style="left:${(el * 100).toFixed(1)}%"></span>` : ''}</div>
-    ${infoLn ? `<div class="ln">${infoLn}</div>` : ''}${tokLn}</div>`;
+    ${infoLn ? `<div class="ln">${infoLn}</div>` : ''}${tokLn}${mLn}</div>`;
 }
 
 // ---------- AI สรุป ----------

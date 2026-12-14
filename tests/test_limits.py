@@ -120,5 +120,65 @@ class View(unittest.TestCase):
         self.assertEqual(kinds, ["five_hour", "seven_day", "spend_limit"])
 
 
+class Chats(unittest.TestCase):
+    """แชตไหนกินโควตา: รวม subagent เข้าแชตแม่ · ถ่วงราคาโมเดล · ชื่อจาก custom-title หรือข้อความแรก"""
+
+    def test_subagents_fold_into_parent_and_price_weights(self):
+        now = time.time()
+        root = tempfile.mkdtemp()
+        proj = os.path.join(root, "C--Users-x-Documents-app")
+        os.makedirs(os.path.join(proj, "s1", "subagents"))
+        def put(path, rows):
+            with open(path, "w", encoding="utf-8") as f:
+                for r in rows:
+                    f.write(json.dumps(r, separators=(",", ":"), ensure_ascii=False) + "\n")
+        t = now - 600
+        u = (0, 0, 0, 1_000_000)   # ตอบ 1M โทเค็น
+        put(os.path.join(proj, "s1.jsonl"), [
+            {"type": "user", "timestamp": iso(t), "message": {"role": "user", "content": "<system-reminder>x</system-reminder>ทำเว็บแกลเลอรี"}},
+            asst(t, "a", model="claude-sonnet-5-5", usage=u)])
+        put(os.path.join(proj, "s1", "subagents", "agent-1.jsonl"), [asst(t, "b", model="claude-sonnet-5-5", side=True, usage=u)])
+        put(os.path.join(proj, "s2.jsonl"), [
+            {"type": "custom-title", "customTitle": "งานแพง"},
+            asst(t, "c", model="claude-fable-5-2", usage=u)])
+        cache: dict = {}
+        with mock.patch.object(limits.collect, "PROJECTS_DIR", root):
+            limits.count(cache, now)
+            got = limits.chats_between(limits.snapshot(cache), now - 3600, now + 1)
+        self.assertEqual(got["count"], 2)
+        top, second = got["rows"]
+        self.assertEqual((top["title"], top["usd"]), ("งานแพง", 40.0))          # Fable ตอบ $40/M
+        self.assertEqual((second["title"], second["usd"]), ("ทำเว็บแกลเลอรี", 20.0))  # Sonnet $10/M × 2 ไฟล์
+        self.assertEqual((second["subagents"], second["sub_share"]), (1, 0.5))
+        self.assertEqual(second["project"], "app")
+        self.assertAlmostEqual(top["share"] + second["share"], 1.0, places=3)
+
+
+class Calibrate(unittest.TestCase):
+    """ตัวคูณ % ต่อดอลลาร์จากค่า % ที่แอปจดไว้ · Fable แยกตัวคูณ · ข้ามช่วงที่ % ลด (รีเซ็ต)"""
+
+    def test_recovers_rates_and_skips_reset(self):
+        start = 1_800_000_000 // 600 * 600
+        merged, pts, pct, t = {}, [(start, 0)], 0, start
+        # ช่วงละ 2 ชม.: opus $100 + fable $x · % ขยับ = 3.5/100·opus + 10/100·fable
+        for fable in (0, 50, 100, 20):
+            for i in range(12):
+                b = str(t + i * 600)
+                merged[b] = {"opus": [0, 0, 0, int(100 / 12 / 20 * 1e6)], "fable": [0, 0, 0, int(fable / 12 / 40 * 1e6)]}
+            t += 7200
+            pct += round(3.5 + fable * 0.10)
+            pts.append((t, pct))
+        pts.append((t + 60, 0))   # รีเซ็ต — ช่วงนี้ต้องถูกข้าม
+        with mock.patch.object(limits, "readings", return_value=pts):
+            cal = limits.calibrate(merged, t + 120, None)
+        self.assertEqual(cal["n"], 4)
+        self.assertAlmostEqual(cal["full_usd"], 100 / 0.035, delta=300)
+        self.assertGreater(cal["fable_x"], 2)
+
+    def test_too_few_points_gives_none(self):
+        with mock.patch.object(limits, "readings", return_value=[(1, 0), (2, 1)]):
+            self.assertIsNone(limits.calibrate({"0": {"opus": [0, 0, 0, 1]}}, 3, None))
+
+
 if __name__ == "__main__":
     unittest.main()
