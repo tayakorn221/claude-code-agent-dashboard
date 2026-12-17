@@ -17,6 +17,9 @@
   = เขียนตัวเปิดถาวร <state_dir>/autostart_launcher.py + shortcut ในโฟลเดอร์ Startup ที่รันมันด้วย pythonw
   ตัวเปิดหา open_web.py รุ่นใหม่สุดของปลั๊กอินทุกครั้ง (โฟลเดอร์ปลั๊กอินมีเลขเวอร์ชัน — ชี้ตรงจะค้างรุ่นเก่าหลังอัปเดต)
   สั่ง on จาก clone นอก cache ของปลั๊กอิน = ปักไว้ที่ clone นั้น
+- ไอคอนบนเดสก์ท็อป: `python open_web.py --desktop on` (ถอด: `off` · ดู: `status`)
+  = ตัวเปิดแบบเดียวกัน (<state_dir>/desktop_launcher.py · เปิดหน้าต่างด้วย) + "Agent Dashboard.lnk" บน Desktop
+- shortcut ทั้งสองใช้ไอคอน web/icon.ico ที่ก๊อปไปไว้ <state_dir>/icon.ico (อยู่รอดเมื่อลบรุ่นเก่าของปลั๊กอิน)
 """
 from __future__ import annotations
 
@@ -203,10 +206,15 @@ def log_tail(path: str, n: int = 300) -> str:
 
 AUTOSTART_NAME = "Agent Dashboard server.lnk"
 LAUNCHER_NAME = "autostart_launcher.py"
+DESKTOP_NAME = "Agent Dashboard.lnk"
+DESKTOP_LAUNCHER_NAME = "desktop_launcher.py"
+ICON_NAME = "icon.ico"
+HEAD_AUTOSTART = "ตัวเปิด agent-dashboard ตอนเข้า Windows — เขียนโดย `open_web.py --autostart on`"
+HEAD_DESKTOP = "ตัวเปิดหน้าเว็บ agent-dashboard จากไอคอนบน Desktop — เขียนโดย `open_web.py --desktop on`"
 LAUNCHER = '''# -*- coding: utf-8 -*-
-"""ตัวเปิด agent-dashboard ตอนเข้า Windows — เขียนโดย `open_web.py --autostart on` (สั่ง on ซ้ำ = เขียนทับ · อย่าแก้มือ)
+"""@HEAD@ (สั่ง on ซ้ำ = เขียนทับ · อย่าแก้มือ)
 
-shortcut ใน Startup ชี้มาที่ไฟล์นี้ (ที่อยู่คงที่) ไม่ชี้ open_web.py ของปลั๊กอินตรง ๆ
+shortcut ชี้มาที่ไฟล์นี้ (ที่อยู่คงที่) ไม่ชี้ open_web.py ของปลั๊กอินตรง ๆ
 เพราะโฟลเดอร์ปลั๊กอินมีเลขเวอร์ชัน — อัปเดตแล้วรุ่นเก่ายังค้างใน cache ถ้าชี้ตรงจะเปิด server รุ่นเก่าทุกครั้ง
 ทุกครั้งที่รัน: ใช้ clone ที่ปักไว้ (PINNED) ถ้ายังอยู่ · ไม่งั้นหา agent-dashboard รุ่นใหม่สุดที่ติดตั้งอยู่
   python <ไฟล์นี้> --which   พิมพ์ว่าจะรัน open_web.py ตัวไหน แล้วจบ
@@ -300,9 +308,9 @@ def launcher_args(port: int, root: str, auto: bool) -> list[str]:
     return ["--no-browser", "--port", str(port)] + (["--root", root] if root else []) + (["--auto"] if auto else [])
 
 
-def write_launcher(path: str, pinned: str, plugins: str, args: list[str]) -> None:
+def write_launcher(path: str, pinned: str, plugins: str, args: list[str], head: str = HEAD_AUTOSTART) -> None:
     # ค่าทั้งหมดฝังเป็น literal ของ Python (repr) — path ที่ลงท้าย \ หรือมีภาษาไทย/ช่องว่างไม่พัง
-    src = (LAUNCHER.replace("@PINNED@", repr(pinned)).replace("@PLUGINS@", repr(plugins))
+    src = (LAUNCHER.replace("@HEAD@", head).replace("@PINNED@", repr(pinned)).replace("@PLUGINS@", repr(plugins))
            .replace("@ARGS@", repr(list(args))))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
@@ -311,13 +319,31 @@ def write_launcher(path: str, pinned: str, plugins: str, args: list[str]) -> Non
     os.replace(tmp, path)
 
 
-def write_shortcut(lnk: str, exe: str, args: str, workdir: str) -> tuple[bool, str]:
+def install_icon(state_dir: str) -> str:
+    """ก๊อป web/icon.ico ไปไว้ state_dir — shortcut ชี้ไฟล์นี้ ไม่ชี้โฟลเดอร์ปลั๊กอินที่มีเลขเวอร์ชัน
+    (ลบรุ่นเก่าออกจาก cache แล้วไอคอนไม่หาย) · ไม่มีไฟล์ต้นทาง → "" (shortcut ใช้ไอคอนของ python ตามเดิม)"""
+    src = os.path.join(HERE, "web", ICON_NAME)
+    if not os.path.isfile(src):
+        return ""
+    dst = os.path.join(state_dir, ICON_NAME)
+    try:
+        os.makedirs(state_dir, exist_ok=True)
+        shutil.copyfile(src, dst)
+    except OSError:
+        return dst if os.path.isfile(dst) else ""
+    return dst
+
+
+def write_shortcut(lnk: str, exe: str, args: str, workdir: str, icon: str = "",
+                   desc: str = "Agent Dashboard server at sign-in (127.0.0.1 only)", window: int = 7) -> tuple[bool, str]:
     # ส่งค่าผ่าน env — กันปัญหา quote/ภาษาไทยในบรรทัดคำสั่งของ PowerShell
-    env = dict(os.environ, AD_LNK=lnk, AD_EXE=exe, AD_ARGS=args, AD_DIR=workdir,
-               AD_DESC="Agent Dashboard server at sign-in (127.0.0.1 only)")  # WScript.Shell เก็บคำอธิบายไทยเป็น ???
+    # WScript.Shell เก็บคำอธิบายไทยเป็น ??? → desc เป็นอังกฤษ · window 7 = ย่อ (ไม่มีหน้าต่างอยู่แล้ว) 1 = ปกติ
+    env = dict(os.environ, AD_LNK=lnk, AD_EXE=exe, AD_ARGS=args, AD_DIR=workdir, AD_DESC=desc,
+               AD_ICON=f"{icon},0" if icon else "", AD_WIN=str(window))
     ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:AD_LNK);"
           "$s.TargetPath=$env:AD_EXE;$s.Arguments=$env:AD_ARGS;$s.WorkingDirectory=$env:AD_DIR;"
-          "$s.Description=$env:AD_DESC;$s.WindowStyle=7;$s.Save()")
+          "if($env:AD_ICON){$s.IconLocation=$env:AD_ICON};"
+          "$s.Description=$env:AD_DESC;$s.WindowStyle=[int]$env:AD_WIN;$s.Save()")
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
                        env=env, capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
     if r.returncode != 0 or not os.path.exists(lnk):
@@ -354,11 +380,57 @@ def autostart(mode: str, port: int, root: str, auto: bool = False,
     pinned = "" if inside(HERE, os.path.join(plugins, "cache")) else HERE
     write_launcher(launcher, pinned, plugins, launcher_args(port, root, auto))
     # อาร์กิวเมนต์ของ shortcut สร้างด้วย list2cmdline — path ที่ลงท้าย \ ไม่กลืน quote ปิด
-    ok, err = write_shortcut(lnk, python_no_console(), subprocess.list2cmdline([launcher]), state_dir)
+    ok, err = write_shortcut(lnk, python_no_console(), subprocess.list2cmdline([launcher]), state_dir,
+                             icon=install_icon(state_dir))
     if not ok:
         return False, f"สร้าง shortcut ไม่ได้: {err}"
     where = f"ปักไว้ที่ clone นี้ ({HERE})" if pinned else "เปิดรุ่นใหม่สุดของปลั๊กอินที่ติดตั้งอยู่เสมอ"
     return True, f"ตั้งให้เปิด server เองตอนเข้า Windows แล้ว · {where} ({lnk})"
+
+
+def desktop_dir() -> str:
+    """โฟลเดอร์ Desktop จริงของผู้ใช้ (ย้ายไป OneDrive ได้ · ชื่อมีอักษรพิเศษได้) — ถาม Windows ตรง ไม่เดาจาก ~/Desktop"""
+    import ctypes
+
+    buf = ctypes.create_unicode_buffer(32768)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf) == 0 and buf.value:   # CSIDL_DESKTOPDIRECTORY
+        return buf.value
+    return os.path.join(os.path.expanduser("~"), "Desktop")
+
+
+def desktop(mode: str, port: int, root: str, auto: bool = False,
+            folder: str | None = None, state_dir: str | None = None) -> tuple[bool, str]:
+    """ไอคอน "Agent Dashboard" บน Desktop: ดับเบิลคลิก = เปิด server (ถ้ายังไม่รัน) + หน้าต่างแดชบอร์ด
+    ชี้ตัวเปิด <state_dir>/desktop_launcher.py แบบเดียวกับ autostart — อัปเดตปลั๊กอินแล้วไอคอนยังเปิดรุ่นใหม่สุด
+    folder/state_dir ให้เทสต์ชี้ไปโฟลเดอร์ชั่วคราว (ห้ามแตะ Desktop จริงตอนเทสต์)"""
+    if os.name != "nt":
+        return False, "--desktop ใช้ได้บน Windows เท่านั้น"
+    folder = folder or desktop_dir()
+    state_dir = state_dir or collect.STATE_DIR
+    lnk = os.path.join(folder, DESKTOP_NAME)
+    launcher = os.path.join(state_dir, DESKTOP_LAUNCHER_NAME)
+    if mode == "off":
+        had = os.path.exists(lnk)
+        for p in (lnk, launcher):
+            if os.path.exists(p):
+                os.remove(p)
+        return True, "เอาไอคอนออกจาก Desktop แล้ว" if had else "ไม่มีไอคอนบน Desktop อยู่แล้ว"
+    if mode == "status":
+        if not os.path.exists(lnk):
+            return True, "ยังไม่มีไอคอนบน Desktop"
+        r = subprocess.run([sys.executable, launcher, "--which"], capture_output=True, creationflags=CREATE_NO_WINDOW)
+        target = r.stdout.decode("utf-8", "replace").strip()
+        return True, f"มีไอคอนอยู่: {lnk} → {launcher} → " + (target or "หา open_web.py ไม่เจอ!")
+    plugins = plugins_dir()
+    pinned = "" if inside(HERE, os.path.join(plugins, "cache")) else HERE
+    args = [a for a in launcher_args(port, root, auto) if a != "--no-browser"]
+    write_launcher(launcher, pinned, plugins, args, head=HEAD_DESKTOP)
+    ok, err = write_shortcut(lnk, python_no_console(), subprocess.list2cmdline([launcher]), state_dir,
+                             icon=install_icon(state_dir), desc="Open Agent Dashboard (127.0.0.1 only)", window=1)
+    if not ok:
+        return False, f"สร้าง shortcut ไม่ได้: {err}"
+    where = f"ปักไว้ที่ clone นี้ ({HERE})" if pinned else "เปิดรุ่นใหม่สุดของปลั๊กอินที่ติดตั้งอยู่เสมอ"
+    return True, f"วางไอคอน Agent Dashboard บน Desktop แล้ว · {where} ({lnk})"
 
 
 def report(ok: bool, **data) -> None:
@@ -406,6 +478,7 @@ def main() -> None:
     ap.add_argument("--wait", type=float, default=30, help="รอ server ขึ้นกี่วินาที")
     ap.add_argument("--stop", action="store_true", help="ปิด server ที่รันอยู่แล้วจบ")
     ap.add_argument("--autostart", choices=("on", "off", "status"), help="ให้ server เปิดเองตอนเข้า Windows (on/off/status)")
+    ap.add_argument("--desktop", choices=("on", "off", "status"), help="ไอคอน Agent Dashboard บน Desktop (on/off/status)")
     a = ap.parse_args()
     url = f"http://127.0.0.1:{a.port}"
 
@@ -415,6 +488,10 @@ def main() -> None:
         sys.exit(0 if ok else 1)
     if a.autostart:
         ok, msg = autostart(a.autostart, a.port, a.root, a.auto)
+        report(ok, url=url, message=msg)
+        sys.exit(0 if ok else 1)
+    if a.desktop:
+        ok, msg = desktop(a.desktop, a.port, a.root, a.auto)
         report(ok, url=url, message=msg)
         sys.exit(0 if ok else 1)
 

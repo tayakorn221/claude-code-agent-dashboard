@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <!-- ไอคอน Agent Dashboard · กริด 16 ช่อง (1 หน่วย = 1 px ที่ 16 px) ให้คมที่ 16/32/48/256
+       คิวสามแถวแบบหน้าเว็บ: แถวบนสว่างสุด = แชตที่รอนาย · ถัดลงไปจางลง = กำลังทำ / จบแล้ว
+       พื้นส้มอิฐ (accent ของหน้าเว็บ) เด่นทั้งบนทาสก์บาร์สว่างและมืด
+       แก้ไฟล์นี้แล้วรัน python scripts/make_icon.py → icon.ico + favicon ใน index.html -->
+  <rect width="16" height="16" rx="3.5" fill="#b4531c"/>
+  <rect x="3" y="3" width="2" height="2" rx="1" fill="#fff6ec"/>
+  <rect x="7" y="3" width="6" height="2" rx="1" fill="#fff6ec"/>
+  <rect x="3" y="7" width="2" height="2" rx="1" fill="#e7b08c"/>
+  <rect x="7" y="7" width="4" height="2" rx="1" fill="#e7b08c"/>
+  <rect x="3" y="11" width="2" height="2" rx="1" fill="#cf8256"/>
+  <rect x="7" y="11" width="3" height="2" rx="1" fill="#cf8256"/>
+</svg>

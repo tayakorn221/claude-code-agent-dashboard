@@ -4,6 +4,7 @@ transcript ขัดกับไฟล์สถานะ · ข้อควา�
 """
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -259,6 +260,154 @@ class Files(unittest.TestCase):
                     json.dump(meta, f)
         v = collect.background_view(main, {"tasks": {}}, time.time() - 600)
         self.assertEqual(v["agents"], 2)   # live + nometa (ไม่มี meta ใช้กติกาเวลาไฟล์เดิม)
+
+
+class AllFolders(unittest.TestCase):
+    """0.9.1: ทุกโฟลเดอร์ที่มีแชต ไม่ใช่แค่ใต้ root — worklog/.hub · worktree พับเข้าแม่ · ชื่อซ้ำ
+    เครื่องจำลองทั้งหมดอยู่ใน temp: root = <base>\\home\\Documents · โปรเจกต์นอก root = <base>\\home\\dev\\* · แชต = <base>\\claude\\projects\\*"""
+
+    def setUp(self):
+        self.base = os.path.realpath(tempfile.mkdtemp())
+        self.root = self.mk("home", "Documents")
+        self.claude = self.mk("claude")
+        self.projects = self.mk("claude", "projects")
+        cache = self.mk("cache")
+        self.now = time.time()
+        # temp ของเทสต์อยู่ใต้ %TEMP% จริง — ชี้ TMP ของ collect ไปที่อื่น ไม่งั้นทุกโฟลเดอร์ถูกข้ามเป็นของใน temp
+        patches = {"PROJECTS_DIR": self.projects, "CLAUDE_DIR": self.claude, "HOME": os.path.join(self.base, "home"),
+                   "TMP": cache, "STATUS_DIR": self.mk("claude", "agent-status"), "APP_DATA": self.mk("appdata")}
+        for name in ("CWD_CACHE", "USAGE_CACHE", "ACT_CACHE", "BG_CACHE", "PARSE_CACHE", "APP_CACHE"):
+            patches[name] = os.path.join(cache, name + ".json")
+        for k, v in patches.items():
+            p = mock.patch.object(collect, k, v)
+            p.start()
+            self.addCleanup(p.stop)
+        collect._GIT_MAIN.clear()
+
+    def mk(self, *parts: str) -> str:
+        p = os.path.join(self.base, *parts)
+        os.makedirs(p, exist_ok=True)
+        return p
+
+    def worklog(self, folder: str, status: str) -> None:
+        os.makedirs(os.path.join(folder, ".claude"), exist_ok=True)
+        with open(os.path.join(folder, ".claude", "worklog.md"), "w", encoding="utf-8") as f:
+            f.write(f"# งาน\n\n## เป้า\nทำให้เสร็จ\n\n## สถานะ\n{status}\n")
+
+    def session(self, cwd: str, sid: str, age: float = 60) -> None:
+        # ชื่อโฟลเดอร์ใน projects/ เข้ารหัสเสียข้อมูลเหมือนของจริง — collect ต้องใช้ cwd ในไฟล์
+        d = os.path.join(self.projects, re.sub(r"[^A-Za-z0-9]", "-", cwd))
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, f"{sid}.jsonl")
+        t = self.now - age
+        with open(p, "w", encoding="utf-8") as f:
+            for r in (dict(user(t, "เริ่มงาน"), cwd=cwd), dict(asst(t + 1, "เสร็จ", stop="end_turn"), cwd=cwd)):
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        os.utime(p, (t + 1, t + 1))
+
+    def git_worktree(self, main: str, wt: str) -> None:
+        """git worktree add แบบย่อ: <main>/.git/worktrees/<ชื่อ>/{gitdir,commondir} + <wt>/.git (ไฟล์)"""
+        name = os.path.basename(wt)
+        gd = os.path.join(main, ".git", "worktrees", name)
+        os.makedirs(gd, exist_ok=True)
+        os.makedirs(wt, exist_ok=True)
+        with open(os.path.join(gd, "gitdir"), "w") as f:
+            f.write(os.path.join(wt, ".git").replace("\\", "/") + "\n")
+        with open(os.path.join(gd, "commondir"), "w") as f:
+            f.write("../..\n")
+        with open(os.path.join(wt, ".git"), "w") as f:
+            f.write("gitdir: " + gd.replace("\\", "/") + "\n")
+
+    def run_collect(self, days: float = 3) -> dict[str, dict]:
+        return {p["name"]: p for p in collect.collect(self.root, days, 6)["projects"]}
+
+    def test_project_outside_root_gets_its_worklog_and_hub_read(self):
+        app = self.mk("home", "dev", "app")
+        self.worklog(app, "ทำหน้า login อยู่")
+        os.makedirs(os.path.join(app, ".hub"))
+        with open(os.path.join(app, ".hub", "board.md"), "w", encoding="utf-8") as f:
+            f.write("# บอร์ด app\n\n## สาย\n| สาย | งาน |\n|---|---|\n| A | login |\n")
+        self.session(app, "s-app")
+        old = self.mk("home", "dev", "old-tool")   # แชตเก่ากว่า --days ก็ยังนับเป็นโฟลเดอร์ที่ต้องอ่าน
+        self.worklog(old, "พักไว้")
+        self.session(old, "s-old", age=40 * 86400)
+        got = self.run_collect()
+        self.assertEqual(got["app"]["path"], app)
+        self.assertTrue(got["app"]["outside_root"])
+        self.assertEqual(got["app"]["worklogs"][0]["status"], "ทำหน้า login อยู่")
+        self.assertEqual(got["app"]["hub"]["title"], "บอร์ด app")
+        self.assertEqual([s["id"] for s in got["app"]["sessions"]], ["s-app"])
+        self.assertEqual((got["old-tool"]["worklogs"][0]["status"], got["old-tool"]["session_count"]), ("พักไว้", 0))
+
+    def test_external_git_worktree_and_claude_worktree_fold_into_the_parent(self):
+        app = self.mk("home", "dev", "app")
+        lane = os.path.join(self.base, "home", "dev", "app-lane-b")   # git worktree ข้าง repo
+        self.git_worktree(app, lane)
+        self.worklog(lane, "สาย B ทำ API")
+        cw = self.mk("home", "dev", "app", ".claude", "worktrees", "fix-1")
+        self.worklog(cw, "แก้บั๊ก 1")
+        self.session(lane, "s-lane")
+        self.session(cw, "s-cw")
+        self.session(os.path.join(self.base, "home", "dev", "app", ".claude", "worktrees", "gone-2"), "s-gone")   # ลบไปแล้ว
+        self.session(os.path.join(self.base, "home", "dev", "app-lane-c"), "s-lane-c")   # สายข้าง repo ที่ลบไปแล้ว
+        got = self.run_collect()
+        self.assertEqual(sorted(got), ["app"])   # ไม่มีการ์ด app-lane-b / fix-1 / gone-2 / app-lane-c แยก
+        self.assertEqual({s["id"]: s["worktree"] for s in got["app"]["sessions"]},
+                         {"s-lane": "lane-b", "s-cw": "fix-1", "s-gone": "gone-2", "s-lane-c": "lane-c"})
+        self.assertEqual(sorted((w["worktree"], w["status"]) for w in got["app"]["worklogs"]),
+                         [("fix-1", "แก้บั๊ก 1"), ("lane-b", "สาย B ทำ API")])
+
+    def test_submodule_git_file_is_not_a_worktree(self):
+        sub = self.mk("home", "dev", "app", "vendor", "lib")
+        gd = self.mk("home", "dev", "app", ".git", "modules", "lib")   # submodule: ไม่มี commondir
+        with open(os.path.join(sub, ".git"), "w") as f:
+            f.write(f"gitdir: {gd}\n")
+        self.assertIsNone(collect.git_main(sub))
+        self.assertEqual(collect.project_home(sub, self.root), (sub, None))
+
+    def test_same_folder_name_gets_the_parent_folder(self):
+        mine = self.mk("home", "Documents", "database")
+        self.worklog(mine, "ของ Documents")
+        for parent in ("dev", "work"):
+            d = self.mk("home", parent, "database")
+            self.session(d, f"s-{parent}")
+        got = self.run_collect()
+        self.assertEqual(sorted(got), ["database", "dev/database", "work/database"])
+        self.assertEqual(got["database"]["path"], mine)   # ใต้ root คงชื่อสั้นเดิม
+        self.assertEqual(got["dev/database"]["sessions"][0]["id"], "s-dev")
+
+    def test_names_go_up_until_unique_and_ignore_case(self):
+        ps = [{"name": "tool", "path": os.path.join("C:", os.sep, x, "dev", "tool"), "outside_root": True}
+              for x in ("a", "b")]
+        ps.append({"name": "Tool", "path": os.path.join("C:", os.sep, "c", "Tool"), "outside_root": True})
+        collect.name_projects(ps)
+        self.assertEqual([p["name"] for p in ps], ["a/dev/tool", "b/dev/tool", "c/Tool"])
+
+    def test_missing_folders_are_skipped_but_their_chats_still_show(self):
+        gone = os.path.join(self.base, "home", "old-place")
+        self.session(gone, "s-gone")
+        got = self.run_collect()
+        self.assertEqual([s["id"] for s in got["old-place"]["sessions"]], ["s-gone"])
+        self.assertEqual(got["old-place"]["worklogs"], [])
+
+    def test_history_cache_reads_only_new_or_grown_files(self):
+        a = self.mk("home", "dev", "a")
+        self.session(a, "s1")
+        self.assertEqual(collect.known_cwds(), {a})
+        with mock.patch.object(collect, "first_cwd", side_effect=AssertionError("read again")):
+            self.assertEqual(collect.known_cwds(), {a})
+        b = self.mk("home", "dev", "b")
+        self.session(b, "s2")
+        self.assertEqual(collect.known_cwds(), {a, b})
+        # ไฟล์ที่เพิ่งสร้างยังไม่มี cwd → จำขนาดไว้ · ต่อท้ายแล้ว (mtime โฟลเดอร์ไม่ขยับ) ต้องอ่านใหม่
+        c = os.path.join(self.base, "home", "dev", "c")
+        d = self.mk("claude", "projects", "new-dir")
+        with open(os.path.join(d, "s3.jsonl"), "w", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "file-history-snapshot"}) + "\n")
+        self.assertEqual(collect.known_cwds(), {a, b})
+        with open(os.path.join(d, "s3.jsonl"), "a", encoding="utf-8") as f:
+            f.write(json.dumps(user(self.now, "x") | {"cwd": c}, ensure_ascii=False) + "\n")
+        self.assertEqual(collect.known_cwds(), {a, b, c})
 
 
 if __name__ == "__main__":

@@ -66,6 +66,14 @@ python "$env:USERPROFILE\.claude\plugins\cache\agent-dashboard\agent-dashboard\<
 
 This writes a small launcher, `~/.claude/agent-dashboard/autostart_launcher.py`, and a shortcut in your Startup folder that runs it. At sign-in the launcher starts the newest installed version of the plugin, so an update never leaves an old server running. If you run `python mod\open_web.py --autostart on` from a clone of this repository instead, the launcher keeps using that clone.
 
+Optional, put an **Agent Dashboard** icon on your desktop that opens the dashboard (and starts the server if it is not running):
+
+```powershell
+python "$env:USERPROFILE\.claude\plugins\cache\agent-dashboard\agent-dashboard\<version>\open_web.py" --desktop on   # off | status
+```
+
+It uses the same kind of launcher, `~/.claude/agent-dashboard/desktop_launcher.py`, so the icon keeps opening the newest installed version. Both shortcuts use the dashboard's icon, copied to `~/.claude/agent-dashboard/icon.ico`.
+
 `open_web.py` also replaces a running server from an older version of the plugin, and `python open_web.py --stop` stops it. Both only touch a process that answers as this dashboard.
 
 ## How it works
@@ -98,7 +106,7 @@ Environment variables (all optional):
 | Variable | Default | Purpose |
 |---|---|---|
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code config folder |
-| `AGENT_DASH_ROOT` | `~/Documents` | folder that holds your projects (for worklog and hub files) |
+| `AGENT_DASH_ROOT` | `~/Documents` | main folder that holds your projects (for worklog and hub files) · any other folder you have opened a Claude Code chat in is added on its own, with its worktrees folded into it |
 | `AGENT_DASH_STATUS_DIR` | `<config>/agent-status` | where the plugin writes chat states |
 | `AGENT_DASH_STATE_DIR` | `<config>/agent-dashboard` | server log, saved summary, page token, autostart launcher |
 | `AGENT_DASH_APP_DATA` | `%LOCALAPPDATA%\Claude-Data` | desktop app data, for deep links |

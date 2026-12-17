@@ -1,9 +1,10 @@
 """เก็บสถานะ agent ทุกโปรเจกต์ → JSON ออก stdout (utf-8)
 
 แหล่งข้อมูล (อ่านอย่างเดียว · เขียนแค่แคชใน %TEMP% และลบไฟล์สถานะของปลั๊กอินที่เก่าเกิน 30 วัน):
-  1. <โปรเจกต์>/.claude/worklog.md  (+ worktree ใต้ .claude/worktrees/*)  — โครงของ orchestrator agent
+  1. <โปรเจกต์>/.claude/worklog.md  (+ worktree ใต้ .claude/worktrees/* และ git worktree ที่อยู่ที่อื่น) — โครงของ orchestrator agent
   2. <โปรเจกต์>/.hub/board.md + .hub/log-*.md                            — โครงของ hub-orchestrator
-  3. ~/.claude/projects/<slug>/<session>.jsonl                           — session ล่าสุด
+  3. ~/.claude/projects/<slug>/<session>.jsonl                           — session ล่าสุด + cwd ทุกอันที่เคยมีแชต
+     (โปรเจกต์ = ลูกชั้นเดียวของ root ∪ ทุกโฟลเดอร์ที่ Claude Code เคยเปิดแชต ไม่ว่าอยู่ที่ไหน)
   4. ~/.claude/agent-status/<session>.json                               — สถานะจริงที่ปลั๊กอินเขียน
 
 ใช้:  python collect.py [--root ~/Documents] [--days 3] [--per-project 6] [--pretty] [--max-age 25] [--paths]
@@ -1001,29 +1002,9 @@ def app_links(since: float) -> tuple[dict[str, str], set[str]]:
 
 
 # ---------- โปรเจกต์ ----------
-
-def project_of(path: str, root: str) -> tuple[str, str | None]:
-    """คืน (ชื่อโปรเจกต์, ชื่อ worktree หรือ None) จาก path ใต้ root"""
-    try:
-        rel = os.path.relpath(path, root)
-    except ValueError:   # คนละไดรฟ์ (แชตที่เปิดใน E:\ ขณะ root อยู่ C:\)
-        rel = ".."
-    if rel.startswith(".."):
-        return (os.path.basename(path.rstrip("\\/")) or path, None)
-    parts = re.split(r"[\\/]", rel)
-    if parts[0] in (".", ""):
-        return ("(Documents)", None)
-    wt = None
-    if len(parts) >= 4 and parts[1] == ".claude" and parts[2] == "worktrees":
-        wt = parts[3]
-    name = parts[0]
-    if wt is None and not os.path.isdir(os.path.join(root, name)):
-        # โฟลเดอร์สายที่ลบไปแล้ว เช่น my-app-B4 → my-app / worktree B4
-        for cand in sorted(os.listdir(root), key=len, reverse=True):
-            if name.startswith(cand + "-") and os.path.isdir(os.path.join(root, cand)):
-                return (cand, name[len(cand) + 1:])
-    return (name, wt)
-
+# ชุดโฟลเดอร์ = ลูกชั้นเดียวของ root (เดิม) ∪ cwd ทุกอันที่ Claude Code เคยบันทึกไว้ใน ~/.claude/projects/*/*.jsonl
+# (0.9.1: โปรเจกต์นอก root เช่น ~/dev/* เคยขึ้นแค่ชื่อโฟลเดอร์ท้าย ไม่อ่าน worklog/.hub · worktree แยกเป็นการ์ดของตัวเอง)
+# ชื่อโฟลเดอร์ใน projects/ เข้ารหัสแบบเสียข้อมูล (ไทย/เว้นวรรค/จุด → -) จึงใช้ cwd ที่อยู่ในไฟล์ ไม่ถอดชื่อโฟลเดอร์
 
 def mtime_or_zero(p: str) -> float:
     try:
@@ -1032,28 +1013,251 @@ def mtime_or_zero(p: str) -> float:
         return 0
 
 
-def collect(root: str, days: float, per_project: int) -> dict:
-    root = os.path.abspath(os.path.expanduser(root))
-    projects: dict[str, dict] = {}
+def same(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
 
-    def proj(name: str) -> dict:
-        return projects.setdefault(name, {"name": name, "path": os.path.join(root, name),
-                                          "worklogs": [], "hub": None, "sessions": []})
 
-    for d in sorted(glob.glob(os.path.join(root, "*"))):
-        if not os.path.isdir(d):
+def is_under(path: str, base: str) -> bool:
+    """path อยู่ใต้ base (หรือคือ base) · คนละไดรฟ์ = ไม่ใช่"""
+    try:
+        rel = os.path.relpath(path, base)
+    except ValueError:
+        return False
+    return rel != os.pardir and not rel.startswith(os.pardir + os.sep)
+
+
+CWD_CACHE = os.path.join(TMP, "agent-dashboard-cwds-v1.json")
+CWD_RE = re.compile(rb'"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"')
+CWD_HEAD = 256_000
+
+
+def first_cwd(path: str) -> str | None:
+    """cwd แรกในไฟล์ · อ่านทีละ 16 KB (ส่วนมากอยู่บรรทัดต้น ๆ) ไม่เกิน CWD_HEAD"""
+    buf = b""
+    try:
+        with open(path, "rb") as f:
+            while len(buf) < CWD_HEAD:
+                chunk = f.read(16_384)
+                if not chunk:
+                    break
+                buf += chunk
+                m = CWD_RE.search(buf)
+                if m:
+                    return json.loads(b'"' + m.group(1) + b'"')
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def known_cwds() -> set[str]:
+    """cwd ทุกอันที่เคยมีแชต (ทุกไฟล์ ไม่ตัดตาม --days) · แคชต่อโฟลเดอร์ใน projects/:
+    mtime ของโฟลเดอร์ไม่ขยับ (ไม่มีไฟล์ใหม่) = ใช้ของเดิม · ขยับ = อ่านเฉพาะไฟล์ที่ยังไม่เคยเห็น
+    ไฟล์ที่ยังไม่มี cwd (เพิ่งสร้าง) จำขนาดไว้ อ่านใหม่เมื่อไฟล์โต"""
+    cache = load_json(CWD_CACHE)
+    keep: dict = {}
+    out: set[str] = set()
+    for d in glob.glob(os.path.join(PROJECTS_DIR, "*")):
+        mt = mtime_or_zero(d)
+        if not mt or not os.path.isdir(d):
             continue
-        name = os.path.basename(d)
-        cands = [(d, None)] + [(w, os.path.basename(w)) for w in glob.glob(os.path.join(d, ".claude", "worktrees", "*"))]
-        for base, wt in cands:
-            wl = os.path.join(base, ".claude", "worklog.md")
-            if os.path.isfile(wl):
-                w = parse_worklog(wl)
-                w["worktree"] = wt
-                proj(name)["worklogs"].append(w)
-        hub = os.path.join(d, ".hub")
-        if os.path.isfile(os.path.join(hub, "board.md")):
-            proj(name)["hub"] = parse_hub(hub)
+        hit = cache.get(d)
+        known, pending = (dict(hit[1]), dict(hit[2])) if isinstance(hit, list) and len(hit) == 3 else ({}, {})
+        if not hit or hit[0] != mt:
+            names = {os.path.basename(p) for p in glob.glob(os.path.join(d, "*.jsonl"))}
+            known = {n: c for n, c in known.items() if n in names}
+            pending = {n: s for n, s in pending.items() if n in names}
+            for n in names - known.keys() - pending.keys():
+                pending[n] = -1
+        for n, size in list(pending.items()):
+            cur = os.path.getsize(os.path.join(d, n)) if os.path.isfile(os.path.join(d, n)) else -2
+            if cur == size:
+                continue
+            c = first_cwd(os.path.join(d, n))
+            if c:
+                known[n] = c
+                del pending[n]
+            elif cur == -2:
+                del pending[n]
+            else:
+                pending[n] = cur
+        keep[d] = [mt, known, pending]
+        out.update(known.values())
+    if keep != cache:
+        save_json(CWD_CACHE, keep)
+    return out
+
+
+# ไฟล์ .git ของ worktree ชี้ไป <repo หลัก>/.git/worktrees/<ชื่อ> · อ่านไฟล์เอง ไม่เรียก git (โปรเซสละ ~50 ms × หลายสิบ cwd)
+# แคชตาม mtime ของไฟล์ .git — server ที่รันยาวเห็นการเปลี่ยนแปลง แผงที่รันใหม่ทุกรอบแค่ stat ไฟล์เดียวต่อโฟลเดอร์
+_GIT_MAIN: dict[str, tuple[float, str | None]] = {}
+
+
+def git_main(path: str) -> str | None:
+    """path เป็น git worktree (ไม่ใช่ repo หลัก) → path ของ repo หลัก · อย่างอื่น (repo หลัก · submodule · ไม่ใช่ git) → None"""
+    g = os.path.join(path, ".git")
+    mt = mtime_or_zero(g) if os.path.isfile(g) else 0
+    key = os.path.normcase(os.path.normpath(path))
+    hit = _GIT_MAIN.get(key)
+    if hit and hit[0] == mt:
+        return hit[1]
+    main = None
+    text = read_text(g, 4096).strip() if mt else ""
+    if text.startswith("gitdir:"):
+        gd = text[len("gitdir:"):].strip()
+        gd = os.path.normpath(gd if os.path.isabs(gd) else os.path.join(path, gd))
+        common = read_text(os.path.join(gd, "commondir"), 4096).strip()   # submodule ไม่มีไฟล์นี้
+        if common:
+            common = os.path.normpath(common if os.path.isabs(common) else os.path.join(gd, common))
+            if os.path.basename(common).lower() == ".git" and os.path.isdir(os.path.dirname(common)):
+                main = os.path.dirname(common)
+    _GIT_MAIN[key] = (mt, main)
+    return main
+
+
+def wt_label(wt: str, main: str) -> str:
+    """ชื่อ worktree ที่โชว์ · โฟลเดอร์สายข้าง repo (my-app-lane-b) ตัดชื่อ repo ออก → lane-b"""
+    b, m = os.path.basename(os.path.normpath(wt)), os.path.basename(os.path.normpath(main))
+    return b[len(m) + 1:] if b.startswith(m + "-") and len(b) > len(m) + 1 else b
+
+
+WT_RE = re.compile(r"[\\/]\.claude[\\/]worktrees[\\/]([^\\/]+)")
+
+
+def project_home(path: str, root: str) -> tuple[str, str | None]:
+    """(path ของโปรเจกต์, ชื่อ worktree หรือ None) จาก cwd ของแชต
+    ใต้ root: ลูกชั้นแรกของ root (เหมือนเดิม) · นอก root: cwd เอง
+    worktree พับเข้าโปรเจกต์แม่: <โปรเจกต์>/.claude/worktrees/<ชื่อ> · git worktree ที่อยู่ที่อื่น (อ่านไฟล์ .git) ·
+    โฟลเดอร์สายที่ลบไปแล้ว (my-app-B4 ข้าง my-app → my-app / B4)"""
+    path = os.path.normpath(path)
+    if same(path, root):
+        return (root, None)
+    if is_under(path, root):
+        parts = re.split(r"[\\/]", os.path.relpath(path, root))
+        base = os.path.join(root, parts[0])
+        if len(parts) >= 4 and parts[1] == ".claude" and parts[2] == "worktrees":
+            return (base, parts[3])
+        parent, name = root, parts[0]
+    else:
+        m = WT_RE.search(path)
+        if m and m.start() > 0:
+            return (path[:m.start()], m.group(1))
+        base = path
+        parent, name = os.path.split(path)
+    if os.path.isdir(base):
+        main = git_main(base)
+        if main and not same(main, base):
+            return (main, wt_label(base, main))
+        return (base, None)
+    try:
+        sibs = os.listdir(parent) if name else []
+    except OSError:
+        sibs = []
+    for cand in sorted(sibs, key=len, reverse=True):
+        if name.startswith(cand + "-") and os.path.isdir(os.path.join(parent, cand)):
+            return (os.path.join(parent, cand), name[len(cand) + 1:])
+    return (base, None)
+
+
+def home_name(path: str, root: str) -> str:
+    if same(path, root):
+        return "(Documents)"
+    return os.path.basename(os.path.normpath(path)) or path
+
+
+def project_of(path: str, root: str) -> tuple[str, str | None]:
+    """คืน (ชื่อโฟลเดอร์ของโปรเจกต์, ชื่อ worktree หรือ None) — ชื่อการ์ดจริงอาจเติมโฟลเดอร์แม่ (name_projects)"""
+    home, wt = project_home(path, root)
+    return (home_name(home, root), wt)
+
+
+def skip_folder(path: str, root: str) -> bool:
+    """โฟลเดอร์ที่ไม่ใช่โปรเจกต์: root เอง (การ์ด "(Documents)") · ราก drive · home · ใต้ %TEMP% / ~/.claude"""
+    p = os.path.normpath(path)
+    if same(p, root) or same(p, HOME) or os.path.dirname(p) == p:
+        return True
+    return any(is_under(p, b) for b in (TMP, CLAUDE_DIR))
+
+
+def git_worktrees(base: str) -> list[tuple[str, str]]:
+    """worktree ของ repo นี้ที่ยังมีอยู่ ไม่ว่าอยู่ที่ไหน — <repo>/.git/worktrees/<ชื่อ>/gitdir ชี้ไป <worktree>/.git"""
+    out = []
+    for gd in glob.glob(os.path.join(base, ".git", "worktrees", "*")):
+        p = read_text(os.path.join(gd, "gitdir"), 4096).strip()
+        if not p:
+            continue
+        wt = os.path.dirname(os.path.normpath(p if os.path.isabs(p) else os.path.join(gd, p)))
+        if os.path.isdir(wt):
+            out.append((wt, wt_label(wt, base)))
+    return out
+
+
+def folder_files(base: str) -> tuple[list[dict], dict | None]:
+    """worklog ของโปรเจกต์ + ของ worktree ทุกตัว (.claude/worktrees/* และ git worktree ที่อยู่ที่อื่น) · .hub/board.md"""
+    cands = [(base, None)] + [(w, os.path.basename(w)) for w in glob.glob(os.path.join(base, ".claude", "worktrees", "*"))]
+    cands += git_worktrees(base)
+    seen, worklogs = set(), []
+    for path, wt in cands:
+        k = os.path.normcase(os.path.normpath(path))
+        if k in seen:
+            continue
+        seen.add(k)
+        wl = os.path.join(path, ".claude", "worklog.md")
+        if os.path.isfile(wl):
+            w = parse_worklog(wl)
+            w["worktree"] = wt
+            worklogs.append(w)
+    hub = os.path.join(base, ".hub")
+    return worklogs, parse_hub(hub) if os.path.isfile(os.path.join(hub, "board.md")) else None
+
+
+def path_tail(path: str, depth: int) -> str:
+    parts = [x for x in re.split(r"[\\/]", os.path.normpath(path)) if x]
+    return "/".join(parts[-depth:])
+
+
+def name_projects(projs: list[dict]) -> None:
+    """ชื่อการ์ด = ชื่อโฟลเดอร์ · ซ้ำกัน (ไม่สนตัวพิมพ์) → เติมโฟลเดอร์แม่ทีละชั้นจนไม่ซ้ำ เช่น dev/database
+    ถ้าในกลุ่มที่ซ้ำมีโปรเจกต์ใต้ root ตัวเดียว ตัวนั้นคงชื่อสั้นเดิม (ผลสรุป AI ที่เก็บไว้ผูกกับชื่อ)"""
+    groups: dict[str, list[dict]] = {}
+    for p in projs:
+        groups.setdefault(p["name"].casefold(), []).append(p)
+    for g in groups.values():
+        if len(g) < 2:
+            continue
+        inside = [p for p in g if not p.get("outside_root")]
+        keep = inside[0] if len(inside) == 1 else None
+        rest = [p for p in g if p is not keep]
+        taken = {keep["name"].casefold()} if keep else set()
+        depth = {id(p): 2 for p in rest}
+        for _ in range(64):   # เติมชั้นเฉพาะตัวที่ยังชนกัน — ตัวที่ไม่ชนแล้วคงชื่อสั้นไว้
+            labels = {id(p): path_tail(p["path"], depth[id(p)]) for p in rest}
+            folded = [labels[id(p)].casefold() for p in rest]
+            clash = [p for p, f in zip(rest, folded) if folded.count(f) > 1 or f in taken]
+            if not clash:
+                break
+            for p in clash:
+                depth[id(p)] += 1
+        else:
+            labels.update({id(p): p["path"] for p in clash})
+        for p in rest:
+            p["name"] = labels[id(p)]
+
+
+def collect(root: str, days: float, per_project: int) -> dict:
+    root = os.path.normpath(os.path.abspath(os.path.expanduser(root)))
+    projects: dict[str, dict] = {}   # คีย์ = path ของโปรเจกต์ (normcase) — ชื่อตั้งทีหลังใน name_projects
+
+    def proj(path: str) -> dict:
+        k = os.path.normcase(os.path.normpath(path))
+        if k not in projects:
+            projects[k] = {"name": home_name(path, root), "path": path, "outside_root": not is_under(path, root),
+                           "worklogs": [], "hub": None, "sessions": []}
+        return projects[k]
+
+    homes: list[str] = []
+    for d in sorted(glob.glob(os.path.join(root, "*"))):
+        if os.path.isdir(d):
+            homes.append(project_home(d, root)[0])
 
     cutoff = time.time() - days * 86400
     files = [p for p in glob.glob(os.path.join(PROJECTS_DIR, "*", "*.jsonl")) if mtime_or_zero(p) >= cutoff]
@@ -1093,10 +1297,30 @@ def collect(root: str, days: float, per_project: int) -> dict:
             continue
         if links.get(s["id"]):
             s["app_id"] = links[s["id"]]
-        name, wt = project_of(s["cwd"], root)
+        home, wt = project_home(s["cwd"], root)
         s["worktree"] = wt
-        proj(name)["sessions"].append(s)
+        proj(home)["sessions"].append(s)
+        homes.append(home)
         everyone.append(s)
+
+    # worklog / .hub ของทุกโฟลเดอร์ที่เคยมีแชต (ไม่ใช่แค่ใต้ root) · โฟลเดอร์ที่ไม่มีแล้วข้าม (แชตยังโชว์ตาม cwd เดิม)
+    try:
+        homes += [project_home(c, root)[0] for c in known_cwds()]
+    except Exception as e:  # noqa: BLE001 — อ่านประวัติพังต้องไม่ล้มทั้งแดชบอร์ด (ยังมีลูกของ root + แชตล่าสุด)
+        print(f"collect: อ่าน cwd จากประวัติไม่ได้: {type(e).__name__}: {e}", file=sys.stderr)
+    scanned: set[str] = set()
+    for h in homes:
+        k = os.path.normcase(os.path.normpath(h))
+        if k in scanned:
+            continue
+        scanned.add(k)
+        if skip_folder(h, root) or not os.path.isdir(h):
+            continue
+        wls, hub = folder_files(h)
+        if wls or hub:
+            p = proj(h)
+            p["worklogs"], p["hub"] = wls, hub
+    name_projects(list(projects.values()))
 
     mark_heavy(everyone)
     save_json(USAGE_CACHE, {k: v for k, v in ucache.items() if k in seen})

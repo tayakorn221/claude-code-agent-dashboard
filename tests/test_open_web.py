@@ -219,7 +219,7 @@ class Autostart(unittest.TestCase):
 
     def lnk_props(self, lnk: str) -> dict:
         ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:AD_LNK);"
-              "@{t=$s.TargetPath;a=$s.Arguments;w=$s.WorkingDirectory} | ConvertTo-Json -Compress")
+              "@{t=$s.TargetPath;a=$s.Arguments;w=$s.WorkingDirectory;i=$s.IconLocation;s=$s.WindowStyle} | ConvertTo-Json -Compress")
         r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
                            env=dict(os.environ, AD_LNK=lnk), capture_output=True, check=True)
         return json.loads(r.stdout.decode("utf-8", "replace"))
@@ -254,12 +254,43 @@ class Autostart(unittest.TestCase):
             p = self.lnk_props(lnk)
             self.assertEqual(os.path.normcase(p["t"]), os.path.normcase(open_web.python_no_console()))
             self.assertEqual(self.argv_of(p["a"]), [launcher])   # อาร์กิวเมนต์ shortcut แยกกลับได้ตรงตัว
+            # ไอคอนชี้สำเนาใน state_dir (ไม่ชี้โฟลเดอร์ปลั๊กอินที่มีเลขเวอร์ชัน)
+            self.assertEqual(os.path.normcase(p["i"]), os.path.normcase(os.path.join(state, open_web.ICON_NAME) + ",0"))
+            self.assertTrue(os.path.isfile(os.path.join(state, open_web.ICON_NAME)))
             # clone นอก cache → ปักไว้ที่ clone นี้
             r = subprocess.run([sys.executable, launcher, "--which"], capture_output=True, check=True)
             self.assertEqual(r.stdout.decode("utf-8").strip(), os.path.join(open_web.HERE, "open_web.py"))
             ok, msg = open_web.autostart("status", 8799, "", startup=startup, state_dir=state)
             self.assertIn(os.path.join(open_web.HERE, "open_web.py"), msg)
             ok, msg = open_web.autostart("off", 8799, "", startup=startup, state_dir=state)
+            self.assertTrue(ok)
+            self.assertFalse(os.path.exists(lnk) or os.path.exists(launcher))
+
+    def test_desktop_icon_opens_the_window_with_our_icon(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        desk = os.path.join(tmp, "OneDrive - ไทย’s Desktop")   # Desktop ที่ย้ายไป OneDrive: ไทย + อักษร ’
+        state = os.path.join(tmp, "state")
+        os.makedirs(desk)
+        real_desk = os.path.normcase(open_web.desktop_dir())
+        with mock.patch.object(open_web, "desktop_dir", side_effect=AssertionError("ห้ามแตะ Desktop จริง")), \
+                mock.patch.object(open_web, "plugins_dir", return_value=os.path.join(tmp, "plugins")):
+            ok, msg = open_web.desktop("on", 8799, "", folder=desk, state_dir=state)
+            self.assertTrue(ok, msg)
+            lnk = os.path.join(desk, open_web.DESKTOP_NAME)
+            launcher = os.path.join(state, open_web.DESKTOP_LAUNCHER_NAME)
+            self.assertNotEqual(os.path.normcase(desk), real_desk)
+            p = self.lnk_props(lnk)
+            self.assertEqual(self.argv_of(p["a"]), [launcher])
+            self.assertEqual(os.path.normcase(p["i"]), os.path.normcase(os.path.join(state, open_web.ICON_NAME) + ",0"))
+            self.assertEqual(p["s"], 1)
+            with open(launcher, encoding="utf-8") as f:
+                src = f.read()
+            self.assertIn("ARGS = ['--port', '8799']", src)   # ไม่มี --no-browser = เปิดหน้าต่างด้วย
+            self.assertIn("--desktop on", src)
+            ok, msg = open_web.desktop("status", 8799, "", folder=desk, state_dir=state)
+            self.assertIn(os.path.join(open_web.HERE, "open_web.py"), msg)
+            ok, msg = open_web.desktop("off", 8799, "", folder=desk, state_dir=state)
             self.assertTrue(ok)
             self.assertFalse(os.path.exists(lnk) or os.path.exists(launcher))
 
